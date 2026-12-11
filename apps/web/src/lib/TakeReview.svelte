@@ -941,7 +941,7 @@
       transform 0.15s cubic-bezier(0.16, 1, 0.3, 1);
   }
   .choice:hover:not(:disabled) {
-    background: #f4f4f5;
+    background: var(--accent-strong, #f4f4f5);
   }
   .choice:active:not(:disabled) {
     transform: translateY(1px);

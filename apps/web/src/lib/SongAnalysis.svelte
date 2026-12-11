@@ -270,7 +270,12 @@
     <p>{job.message ?? (job.status === 'queued' ? 'Your audio is saved. Analysis will begin when the worker is ready.' : job.status === 'running' || job.status === 'submitting' ? `Current stage: ${job.stage.replaceAll('_', ' ')}. You can leave and return; this job is saved.` : 'The analysis did not produce usable sections.')}</p>
   {/if}
   {#if result}
-    <p class="analysis-facts"><strong>{result.bpm.toFixed(2)} BPM measured</strong><span>{result.beatsMs.length} beats</span><span>{result.sections.length} musical sections</span><span>{time(result.durationMs)}</span></p>
+    <dl class="analysis-facts">
+      <div class="fact lead"><dt>Tempo measured</dt><dd>{result.bpm.toFixed(2)}<small>BPM</small></dd></div>
+      <div class="fact"><dt>Beats</dt><dd>{result.beatsMs.length}</dd></div>
+      <div class="fact"><dt>Musical sections</dt><dd>{result.sections.length}</dd></div>
+      <div class="fact"><dt>Length</dt><dd>{time(result.durationMs)}</dd></div>
+    </dl>
     {#if cutStats}
       <div class="cut-controls">
         <label for="cut-density-{uid}">Cut density <strong>{Math.round(density * 100)}%</strong></label>
@@ -298,20 +303,27 @@
       class="energy-curve" class:zoomed onwheel={onMapWheel} onpointerdown={onMapDown} onpointermove={onMapMove} onpointerup={onMapUp} onpointercancel={() => (drag = null)} onkeydown={onMapKey}>
       {#each result.sections as section, i (i)}
         <!-- Sections tile edge to edge; boundaries are a 1px divider that stays thin at any zoom. -->
-        <rect x={section.startMs / result.durationMs * 1000} y="0" width={Math.max(0, (section.endMs - section.startMs) / result.durationMs * 1000)} height="100" fill={section.endMs-section.startMs < 16000 ? '#3b82f6' : section.endMs-section.startMs < 28000 ? '#6366f1' : '#9333ea'} fill-opacity="0.12" />
-        {#if i > 0}<line x1={section.startMs / result.durationMs * 1000} x2={section.startMs / result.durationMs * 1000} y1="0" y2="100" stroke="#101012" stroke-width="1" vector-effect="non-scaling-stroke" />{/if}
+        <rect x={section.startMs / result.durationMs * 1000} y="0" width={Math.max(0, (section.endMs - section.startMs) / result.durationMs * 1000)} height="100" fill={section.endMs-section.startMs < 16000 ? '#60a5fa' : section.endMs-section.startMs < 28000 ? '#818cf8' : '#a78bfa'} fill-opacity={currentCue === i ? 0.22 : 0.08} class="section-band" />
+        {#if i > 0}<line x1={section.startMs / result.durationMs * 1000} x2={section.startMs / result.durationMs * 1000} y1="0" y2="100" stroke="#0b0b0d" stroke-width="1" vector-effect="non-scaling-stroke" />{/if}
       {/each}
       <defs>
         <linearGradient id="energy-line-{uid}" gradientUnits="userSpaceOnUse" x1="0" y1="90" x2="0" y2="10">
           <stop offset="0" stop-color="#6366f1" /><stop offset="0.55" stop-color="#a78bfa" /><stop offset="1" stop-color="#f0abfc" />
         </linearGradient>
         <linearGradient id="energy-fill-{uid}" gradientUnits="userSpaceOnUse" x1="0" y1="90" x2="0" y2="10">
-          <stop offset="0" stop-color="#6366f1" stop-opacity="0.02" /><stop offset="0.55" stop-color="#a78bfa" stop-opacity="0.16" /><stop offset="1" stop-color="#f0abfc" stop-opacity="0.34" />
+          <stop offset="0" stop-color="#6366f1" stop-opacity="0.02" /><stop offset="0.55" stop-color="#a78bfa" stop-opacity="0.2" /><stop offset="1" stop-color="#f0abfc" stop-opacity="0.42" />
+        </linearGradient>
+        <linearGradient id="played-{uid}" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#a78bfa" stop-opacity="0.09" /><stop offset="1" stop-color="#a78bfa" stop-opacity="0.02" />
         </linearGradient>
       </defs>
-      {#if waveform}<polygon points={waveform} fill="#a1a1aa" fill-opacity="0.08" />{/if}
+      <rect x="0" y="0" width={Math.max(0, positionMs / result.durationMs * 1000)} height="100" fill="url(#played-{uid})" />
+      {#if waveform}<polygon points={waveform} fill="#b4b4be" fill-opacity="0.09" />{/if}
       <polygon points={energyArea} fill="url(#energy-fill-{uid})" />
-      <polyline points={energyPath} fill="none" stroke="url(#energy-line-{uid})" stroke-width="1" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
+      <!-- Two soft strokes under the line give it a glow that stays the same width at every zoom. -->
+      <polyline points={energyPath} fill="none" stroke="url(#energy-line-{uid})" stroke-opacity="0.14" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" />
+      <polyline points={energyPath} fill="none" stroke="url(#energy-line-{uid})" stroke-opacity="0.3" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" />
+      <polyline points={energyPath} fill="none" stroke="url(#energy-line-{uid})" stroke-width="1.5" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
       {#each result.onsetsMs as onset,i(i)}<line x1={onset / result.durationMs * 1000} x2={onset / result.durationMs * 1000} y1="88" y2="93" stroke="#a1a1aa" stroke-opacity={zoomed ? 0.6 : 0.3} stroke-width="1" vector-effect="non-scaling-stroke"/>{/each}
       {#each lyrics as chunk,i(i)}<rect x={chunk.startMs / result.durationMs * 1000} width={Math.max(1,(chunk.endMs-chunk.startMs)/result.durationMs*1000)} y="4" height="6" fill="#c4b5fd" fill-opacity="0.7" />{/each}
       {#each result.beatsMs as beat, i (i)}<line x1={beat / result.durationMs * 1000} x2={beat / result.durationMs * 1000} y1="94" y2="100" stroke="#d4d4d8" stroke-opacity="0.55" stroke-width="1" vector-effect="non-scaling-stroke" />{/each}
@@ -324,11 +336,13 @@
         {#each cutMap.builds as build, i (i)}<polygon points="{build.startMs / result.durationMs * 1000},90 {build.endMs / result.durationMs * 1000},90 {build.endMs / result.durationMs * 1000},{90 - build.rise * 60}" fill="#f59e0b" fill-opacity="0.16" stroke="#f59e0b" stroke-opacity="0.5" stroke-width="1" vector-effect="non-scaling-stroke" />{/each}
         {#each cutMap.cuts as cut, i (i)}<line x1={cut.ms / result.durationMs * 1000} x2={cut.ms / result.durationMs * 1000} y1={cut.source === 'section' ? 12 : 90} y2={cut.source === 'section' ? 92 : 88 - Math.min(1, energyAt(result.energy, cut.ms)) * 80} stroke={cutColor[cut.source]} stroke-opacity={cut.source === 'section' ? 0.55 : 0.45 + cut.score * 0.45} stroke-width="1" stroke-dasharray={cut.source === 'split' ? '3 3' : undefined} vector-effect="non-scaling-stroke" />{/each}
       {/if}
-      <line x1={positionMs/result.durationMs*1000} x2={positionMs/result.durationMs*1000} y1="0" y2="100" stroke="#e4e4e7" stroke-width="1" vector-effect="non-scaling-stroke"/>
+      <line x1={positionMs/result.durationMs*1000} x2={positionMs/result.durationMs*1000} y1="0" y2="100" stroke="#a78bfa" stroke-opacity="0.35" stroke-width="6" vector-effect="non-scaling-stroke"/>
+      <line x1={positionMs/result.durationMs*1000} x2={positionMs/result.durationMs*1000} y1="0" y2="100" stroke="#ece8fb" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
     </svg>
     <div class="map-labels" aria-hidden="true">
-      {#each visibleSections as v (v.section.startMs)}<span style="left: {Math.max(0, v.left)}%">{v.section.originalLabel}</span>{/each}
+      {#each visibleSections as v (v.section.startMs)}<span class:current={result.sections[currentCue] === v.section} style="left: {Math.max(0, v.left)}%">{v.section.originalLabel}</span>{/each}
     </div>
+    {#if positionMs >= viewStart && positionMs <= viewStart + span}<span class="playhead-cap" aria-hidden="true" style="left: clamp(30px, {((positionMs - viewStart) / span) * 100}%, calc(100% - 30px))">{time(positionMs)}</span>{/if}
     </div>
     <div class="time-axis"><span>{time(viewStart)}</span><span>Energy{waveform ? ' · waveform' : ''} · onsets · beats{lyrics.length ? ' · lyric phrases' : ''}</span><span>{time(viewStart + span)}</span></div>
     {#if waveformProblem}<p class="small-note">{waveformProblem}</p>{/if}
@@ -351,16 +365,23 @@
 </section>
 
 <style>
-  .song-analysis { margin: 28px 0; padding: 24px 0; border-block: 1px solid var(--line); min-width: 0; }
-  .analysis-heading, .analysis-facts, .time-axis { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .song-analysis { margin: 28px 0; padding: 24px 0; border-block: 1px solid var(--hairline, var(--line)); min-width: 0; }
+  .analysis-heading, .time-axis { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
   h2 { margin: 0; }
   p { line-height: 1.6; }
   .source-name { overflow-wrap: anywhere; color: var(--muted); margin: 8px 0 20px; }
-  .analysis-facts { justify-content: flex-start; column-gap: 22px; font-variant-numeric: tabular-nums; }
+  .analysis-facts { display: grid; grid-template-columns: 1.4fr repeat(3, minmax(0, 1fr)); gap: 10px; margin: 0 0 18px; }
+  .fact { padding: 12px 14px 13px; border: 1px solid var(--hairline-strong, #3f3f46); border-radius: 10px; background: linear-gradient(180deg, rgb(255 255 255 / 2.5%), transparent), var(--panel); min-width: 0; }
+  .fact dt { font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-3, #a1a1aa); }
+  .fact dd { margin: 6px 0 0; font-family: var(--mono, inherit); font-feature-settings: "tnum" 1; font-size: 22px; font-weight: 500; letter-spacing: -0.03em; color: var(--text, #f4f4f5); line-height: 1.1; }
+  .fact dd small { margin-left: 6px; font-size: 11px; letter-spacing: 0.04em; color: var(--text-3, #a1a1aa); }
+  .fact.lead { border-color: rgb(167 139 250 / 30%); background: radial-gradient(120% 140% at 0% 0%, rgb(167 139 250 / 16%), transparent 60%), var(--panel); }
+  .fact.lead dd { color: var(--accent-strong, #c4b5fd); }
+  @media (max-width: 720px) { .analysis-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   .cut-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 10px; }
   .cut-controls .density { width: min(320px, 100%); }
   .cut-controls label { font-size: 12px; color: var(--muted); white-space: nowrap; }
-  .cut-controls label strong { color: #f4f4f5; font-weight: 600; font-variant-numeric: tabular-nums; margin-left: 4px; }
+  .cut-controls label strong { color: var(--accent-strong, #f4f4f5); font-weight: 500; font-family: var(--mono, inherit); font-variant-numeric: tabular-nums; margin-left: 4px; }
   .cut-controls .density { margin: 0; height: 24px; }
   .cut-summary { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .chunk-band { background: linear-gradient(90deg, #6366f1 50%, #a78bfa 50%); height: 4px !important; } .stutter-mark { background: #a6cbbb; width: 2px !important; } .impact-mark { background: #fafafa; width: 2px !important; height: 6px !important; }
@@ -371,24 +392,34 @@
   .map-hint { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .map-buttons { display: flex; gap: 6px; }
   .map-buttons button { min-width: 34px; }
-  .map { position: relative; }
-  .energy-curve { display: block; width: 100%; height: 130px; background: var(--surface); cursor: crosshair; touch-action: pan-y; }
+  .map { position: relative; border: 1px solid var(--hairline-strong, #3f3f46); border-radius: 12px; overflow: hidden; background: radial-gradient(90% 120% at 50% 110%, rgb(167 139 250 / 10%), transparent 60%), #0a0a0c; box-shadow: 0 1px 0 rgb(255 255 255 / 3%) inset; }
+  .map::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, rgb(10 10 12 / 28%), transparent 18%, transparent 82%, rgb(10 10 12 / 30%)); }
+  .energy-curve { display: block; width: 100%; height: 168px; background: transparent; cursor: crosshair; touch-action: pan-y; }
+  .section-band { transition: fill-opacity 0.35s cubic-bezier(0.16, 1, 0.3, 1); }
+  .playhead-cap { position: absolute; bottom: 6px; z-index: 1; transform: translateX(-50%); padding: 2px 6px; border-radius: 999px; font-family: var(--mono, inherit); font-size: 10.5px; font-feature-settings: "tnum" 1; color: #ece8fb; background: rgb(24 18 40 / 88%); border: 1px solid rgb(167 139 250 / 45%); box-shadow: 0 0 14px rgb(167 139 250 / 35%); pointer-events: none; white-space: nowrap; }
   .energy-curve.zoomed { cursor: grab; }
   .energy-curve.zoomed:active { cursor: grabbing; }
-  .energy-curve:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .map-labels { position: absolute; inset: 14px 0 auto 0; pointer-events: none; }
-  .map-labels span { position: absolute; padding-left: 4px; font-size: 11px; color: #d4d4d8; white-space: nowrap; text-transform: capitalize; }
+  .energy-curve:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .map-labels { position: absolute; inset: 22px 0 auto 0; z-index: 1; pointer-events: none; }
+  .map-labels span { position: absolute; margin-left: 4px; padding: 1px 6px; border-radius: 5px; font-size: 11px; color: var(--text-2, #d4d4d8); background: rgb(10 10 12 / 55%); white-space: nowrap; text-transform: capitalize; transition: color 0.3s, background-color 0.3s, box-shadow 0.3s; }
+  .map-labels span.current { color: #ece8fb; background: rgb(167 139 250 / 24%); box-shadow: inset 0 0 0 1px rgb(167 139 250 / 45%); }
   .map-legend { display:flex; gap:16px; flex-wrap:wrap; margin-bottom:20px; color:var(--muted); font-size:12px; }
   .map-legend span { display:flex; gap:6px; align-items:center; } .map-legend i { width:14px; height:10px; display:inline-block; }
-  .short { background:rgb(59 130 246 / 20%); } .medium { background:rgb(99 102 241 / 20%); } .long { background:rgb(147 51 234 / 20%); } .lyrics { background:#a69bb8; }
-  .time-axis { margin: 8px 0 20px; color: var(--muted); font-variant-numeric: tabular-nums; }
-  .section-cue.current { background:rgb(129 140 248 / 16%); }
+  .map-legend i { border-radius: 2px; }
+  .short { background:rgb(96 165 250 / 28%); } .medium { background:rgb(129 140 248 / 28%); } .long { background:rgb(167 139 250 / 30%); } .lyrics { background:#a69bb8; }
+  .time-axis { margin: 8px 0 20px; color: var(--text-3, var(--muted)); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .time-axis > span:first-child, .time-axis > span:last-child { font-family: var(--mono, inherit); }
+  .section-cue { position: relative; border-radius: 6px 6px 0 0; transition: background-color 0.2s; }
+  .section-cue.current { background: linear-gradient(90deg, rgb(167 139 250 / 16%), transparent); }
+  .section-cue.current::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px; border-radius: 2px; background: var(--accent, #a78bfa); box-shadow: 0 0 10px rgb(167 139 250 / 70%); }
+  .section-cue.current .cue-number { color: var(--accent-strong, #c4b5fd); }
   .detected-sections { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 1px 18px; margin-block: 16px 24px; }
-  .section-cue { display: flex; align-items: center; gap: 12px; text-align: left; padding: 12px 8px; border-bottom: 1px solid var(--line); min-width: 0; font-variant-numeric: tabular-nums; }
+  .section-cue { display: flex; align-items: center; gap: 12px; text-align: left; padding: 12px 10px; border-bottom: 1px solid var(--hairline-strong, var(--line)); min-width: 0; font-variant-numeric: tabular-nums; }
+  .section-cue > span:last-child, .cue-number { font-family: var(--mono, inherit); font-size: 12px; }
   .section-cue:hover:not(:disabled) { background: var(--panel); }
   .section-cue strong { flex: 1; text-transform: capitalize; overflow-wrap: anywhere; }
   .section-cue > span:last-child { white-space: nowrap; color: var(--muted); }
-  .cue-number { color: var(--muted); min-width: 20px; }
+  .cue-number { color: var(--text-3, var(--muted)); min-width: 20px; }
   .analysis-notes { margin-block: 20px; }
   summary { cursor: pointer; padding-block: 8px; }
   summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }

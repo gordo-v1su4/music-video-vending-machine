@@ -73,11 +73,14 @@
 </section>
 
 <style>
-  .processing-stack { margin-bottom:24px; border-block:1px solid var(--line); padding-block:18px; }
+  .processing-stack { margin-bottom:24px; border-block:1px solid var(--hairline-strong, var(--line)); padding-block:18px; }
   .stack-heading { display:flex; justify-content:space-between; align-items:baseline; gap:12px; } h2 { margin:0; font-size:16px; }
   .file-process { margin-top:18px; } .file-name, .upload-status span { display:block; overflow-wrap:anywhere; font-size:13px; }
   ol { list-style:none; margin:12px 0; padding:0; display:grid; gap:10px; } li { display:flex; gap:10px; align-items:center; font-size:13px; color:var(--muted); }
   .step-mark { width:12px; height:12px; border:1px solid currentColor; flex-shrink:0; } .done .step-mark { background:var(--mint); border-color:var(--mint); box-shadow:inset 0 0 0 3px var(--panel); }
-  .working { color:#f4f4f5; font-weight:600; } .working .step-mark { background:var(--accent); border-color:var(--accent); }
+  .working { color:var(--text, #f4f4f5); font-weight:600; } .working .step-mark { background:var(--accent); border-color:var(--accent); animation:step-pulse 1.6s ease-in-out infinite; }
+  .step-mark { border-radius:4px; } .done .step-mark { border-radius:4px; }
+  @keyframes step-pulse { 0%,100% { box-shadow:0 0 0 0 rgb(167 139 250 / 55%); } 50% { box-shadow:0 0 0 5px rgb(167 139 250 / 0%); } }
+  @media (prefers-reduced-motion: reduce) { .working .step-mark { animation:none; } }
   .upload-status { display:grid; gap:8px; margin-top:16px; } progress { display:block; width:100%; height:6px; accent-color:var(--accent); margin-top:12px; }
 </style>

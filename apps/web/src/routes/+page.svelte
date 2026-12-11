@@ -26,6 +26,7 @@
   import { time, videoPosition } from "$lib/timing";
   import { playbackIdentity } from "$lib/playback-identity";
   import "../app.css";
+  import "../polish.css";
 
   type View = "Story" | "References" | "Production" | "Review";
   let view = $state<View>("Story");
