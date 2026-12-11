@@ -1,9 +1,12 @@
 // Fixed-work visual approximation, not a peak meter or analysis input.
-export function sampledWaveform(channels: ArrayLike<number>[]): string {
+export const WAVEFORM_BINS = 1200;
+
+/** Peak per bin (0..1), at most WAVEFORM_BINS bins and 64 reads per bin per channel (two channels at most). */
+export function waveformPeaks(channels: ArrayLike<number>[]): Float32Array {
   const length = channels[0]?.length ?? 0;
-  if (!length) return '';
-  const bins = Math.min(1200, length);
-  const upper: string[] = [], lower: string[] = [];
+  if (!length) return new Float32Array(0);
+  const bins = Math.min(WAVEFORM_BINS, length);
+  const peaks = new Float32Array(bins);
   for (let bin = 0; bin < bins; bin++) {
     const start = Math.floor(bin * length / bins);
     const end = Math.floor((bin + 1) * length / bins);
@@ -15,7 +18,18 @@ export function sampledWaveform(channels: ArrayLike<number>[]): string {
         if (Number.isFinite(value)) peak = Math.max(peak, Math.abs(value));
       }
     }
-    const x = (bin / bins * 1000).toFixed(2), height = Math.min(1, peak) * 28;
+    peaks[bin] = Math.min(1, peak);
+  }
+  return peaks;
+}
+
+export function sampledWaveform(channels: ArrayLike<number>[]): string {
+  const peaks = waveformPeaks(channels);
+  const bins = peaks.length;
+  if (!bins) return '';
+  const upper: string[] = [], lower: string[] = [];
+  for (let bin = 0; bin < bins; bin++) {
+    const x = (bin / bins * 1000).toFixed(2), height = peaks[bin] * 28;
     upper.push(`${x},${(57 - height).toFixed(2)}`);
     lower.push(`${x},${(57 + height).toFixed(2)}`);
   }
