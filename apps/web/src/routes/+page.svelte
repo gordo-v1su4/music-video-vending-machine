@@ -459,7 +459,15 @@
     ];
   }
   onMount(() => {
-    void connect();
+    // Dev server only: ?sample answers the studio API with a built-in sample song (lib/sample-studio).
+    const start = async () => {
+      if (import.meta.env.DEV && new URLSearchParams(location.search).has("sample")) {
+        const { installSampleStudio } = await import("$lib/sample-studio/install");
+        installSampleStudio();
+      }
+      await connect();
+    };
+    void start();
     const timer = setInterval(() => void checkSession(), 15000);
     return () => clearInterval(timer);
   });
