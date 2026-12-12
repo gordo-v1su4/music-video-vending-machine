@@ -57,3 +57,12 @@ test('frame instances put the playhead over everything and lift the current sect
   expect(over[4]).toBe(6); // glow width
   expect(frameInstances(0, null).under.length / FLOATS).toBe(1);
 });
+
+test('the compact overview keeps sections and the energy curve only', () => {
+  const scene = buildScene({ ...input, compact: true });
+  const names = new Set(scene.layers.map((l) => l.name));
+  expect(names.has('ticks')).toBe(false);
+  expect(names.has('energy-halo')).toBe(false);
+  expect(names.has('energy-line')).toBe(true);
+  expect(scene.layers.at(-1)!.name).toBe('over');
+});

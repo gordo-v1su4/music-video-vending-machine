@@ -45,6 +45,8 @@ export type Layer = { name: string; kind: LayerKind; instances: Float32Array<Arr
 export type SongMapScene = { durationMs: number; layers: Layer[]; strides: number[]; energyRateHz: number };
 
 export type SceneInput = {
+  /** Overview: sections and the energy curve only, for the small strip in the player bar. */
+  compact?: boolean;
   durationMs: number;
   sections: { startMs: number; endMs: number }[];
   energy: EnergyCurve;
@@ -130,6 +132,11 @@ export function buildScene(input: SceneInput): SongMapScene {
     add('energy-halo', 'segment', halo, stride);
     add('energy-glow', 'segment', glow, stride);
     add('energy-line', 'segment', line, stride);
+  }
+
+  if (input.compact) {
+    layers.push({ name: 'over', kind: 'rect', instances: new Float32Array(0) });
+    return { durationMs, layers: layers.filter((l) => l.name !== 'energy-halo'), strides, energyRateHz: input.energy.sampleRateHz };
   }
 
   const ticks = new InstanceList();

@@ -5,6 +5,7 @@
   import { time } from './timing';
   import SongMapCanvas from './song-map/SongMapCanvas.svelte';
   import { buildScene } from './song-map/scene';
+  import { songOverview } from './song-map/overview.svelte';
   import type { RendererKind } from './song-map/renderer';
   import { studioClock } from './studio-clock.svelte';
   import { buildCutMap, hitCurve } from './cut-map';
@@ -211,6 +212,13 @@
     durationMs: result.durationMs, sections: result.sections, energy: result.energy, onsetsMs: result.onsetsMs,
     beatsMs: result.beatsMs, lyrics, waveform: peaks, cutMap, editPlan,
   }) : null);
+
+  // Share a compact overview with the player bar, built once per analysis.
+  $effect(() => {
+    if (!result) return;
+    songOverview.assetId = asset.id;
+    songOverview.scene = buildScene({ compact: true, durationMs: result.durationMs, sections: result.sections, energy: result.energy, onsetsMs: [], beatsMs: [] });
+  });
 
   $effect(() => {
     const currentClient = client;

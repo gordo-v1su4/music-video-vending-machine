@@ -5,6 +5,8 @@
   import { songToVideo, time, videoDuration, videoPosition } from "./timing";
   import { PreviewPlayback } from "./preview-playback";
   import { studioClock } from "./studio-clock.svelte";
+  import SongMapCanvas from "./song-map/SongMapCanvas.svelte";
+  import { songOverview } from "./song-map/overview.svelte";
   let {
     project,
     urls,
@@ -24,6 +26,9 @@
     videoDuration(project.master?.durationMs ?? 0, project.breaks),
   );
   const position = $derived(videoPosition(videoMs, project.breaks));
+  const overview = $derived(
+    project.master && songOverview.assetId === project.master.assetId ? songOverview.scene : null,
+  );
   const masterUrl = $derived(
     project.master ? urls[project.master.assetId] : "",
   );
@@ -128,6 +133,23 @@
     </div>
     <span class="subtle">{project.sections.length} sections</span>
   </div>
+  {#if overview && project.master}
+    <!-- Whole-song energy under the scrubber, drawn on the GPU; the range input below stays the accessible control. -->
+    <SongMapCanvas
+      scene={overview}
+      viewStartMs={0}
+      spanMs={project.master.durationMs}
+      positionMs={position.songMs}
+      current={null}
+      class="overview"
+      aria-hidden="true"
+      onpointerdown={(e) => {
+        const box = e.currentTarget.getBoundingClientRect();
+        const songMs = ((e.clientX - box.left) / box.width) * (project.master?.durationMs ?? 0);
+        seek(songToVideo(Math.max(0, songMs), project.breaks));
+      }}
+    />
+  {/if}
   <label class="sr-only" for="playhead">Preview position</label>
   <input
     id="playhead"

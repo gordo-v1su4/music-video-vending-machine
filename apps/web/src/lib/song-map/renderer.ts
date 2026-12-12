@@ -22,6 +22,19 @@ export interface SongMapRenderer {
 }
 
 const BYTES = FLOATS * 4;
+
+// One GPU device for every song map on the page (the Story map and the player bar's overview).
+let sharedDevice: Promise<GPUDevice | null> | null = null;
+function gpuDevice(): Promise<GPUDevice | null> {
+  sharedDevice ??= (async () => {
+    const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'low-power' });
+    if (!adapter) return null;
+    const device = await adapter.requestDevice();
+    void device.lost.then(() => { sharedDevice = null; });
+    return device;
+  })().catch(() => { sharedDevice = null; return null; });
+  return sharedDevice;
+}
 const MAX_DYNAMIC = 16;
 
 /** Layers to draw this frame, in order, with the per-frame layers swapped in. */
@@ -55,14 +68,10 @@ class WebGpuRenderer implements SongMapRenderer {
   private destroyed = false;
 
   static async create(canvas: HTMLCanvasElement, onLost?: () => void) {
-    const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'low-power' });
-    if (!adapter) return null;
-    const device = await adapter.requestDevice();
+    const device = await gpuDevice();
+    if (!device) return null;
     const context = canvas.getContext('webgpu');
-    if (!context) {
-      device.destroy();
-      return null;
-    }
+    if (!context) return null;
     const renderer = new WebGpuRenderer(canvas, device, context);
     void device.lost.then(() => {
       if (!renderer.destroyed) onLost?.();
@@ -175,7 +184,7 @@ class WebGpuRenderer implements SongMapRenderer {
     this.uniform.destroy();
     this.dynamic.destroy();
     this.context.unconfigure();
-    this.device.destroy();
+    // The device is shared by every song map, so it stays open.
   }
 }
 
