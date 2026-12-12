@@ -8,7 +8,8 @@
 //   rect:    x0Ms, x1Ms, y0, y1,  minWidthPx, mode, 0, 0,  r, g, b, a
 //   segment: xaMs, ya, xbMs, yb,  widthPx,    mode, 0, 0,  r, g, b, a
 // minWidthPx keeps hairlines (beats, cuts, playhead) visible at any zoom; widths are CSS pixels.
-// mode: 0 solid, 1 energy gradient (line), 2 energy gradient (fill), 3 ramp (filled under the diagonal).
+// mode: 0 solid, 1 energy gradient (line), 2 energy gradient fill under a slanted top (rect slots 6 and 7 hold the
+// top's y at the left and right edges), 3 ramp (filled under the diagonal).
 import { energyAt, type CutMap, type CutSource, type EnergyCurve } from '../cut-map';
 import type { Impact, PromptChunk, Stutter } from '../edit-plan';
 
@@ -24,8 +25,8 @@ export function rgba(hex: string, alpha = 1): Rgba {
 export class InstanceList {
   private data: number[] = [];
   get count() { return this.data.length / FLOATS; }
-  rect(x0: number, x1: number, y0: number, y1: number, color: Rgba, minWidthPx = 0, mode: number = MODE.solid) {
-    this.data.push(x0, x1, y0, y1, minWidthPx, mode, 0, 0, color[0], color[1], color[2], color[3]);
+  rect(x0: number, x1: number, y0: number, y1: number, color: Rgba, minWidthPx = 0, mode: number = MODE.solid, topLeft = 0, topRight = 0) {
+    this.data.push(x0, x1, y0, y1, minWidthPx, mode, topLeft, topRight, color[0], color[1], color[2], color[3]);
     return this;
   }
   /** A vertical hairline at one moment. */
@@ -123,7 +124,7 @@ export function buildScene(input: SceneInput): SongMapScene {
     const line = new InstanceList();
     for (let k = 0; k + 3 < points.length; k += 2) {
       const [xa, ya, xb, yb] = [points[k], points[k + 1], points[k + 2], points[k + 3]];
-      fill.rect(xa, xb, Math.min(ya, yb), 90, rgba('#ffffff', 1), 0, MODE.gradientFill);
+      fill.rect(xa, xb, Math.min(ya, yb), 90, rgba('#ffffff', 1), 0, MODE.gradientFill, ya, yb);
       halo.segment(xa, ya, xb, yb, rgba('#ffffff', 0.14), 7, MODE.gradientLine);
       glow.segment(xa, ya, xb, yb, rgba('#ffffff', 0.3), 3, MODE.gradientLine);
       line.segment(xa, ya, xb, yb, rgba('#ffffff', 1), 1.5, MODE.gradientLine);

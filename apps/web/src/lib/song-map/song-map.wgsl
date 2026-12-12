@@ -23,6 +23,7 @@ struct Out {
   @location(1) y_units: f32,
   @location(2) uv: vec2<f32>,
   @location(3) @interpolate(flat) mode: f32,
+  @location(4) @interpolate(flat) tops: vec2<f32>,
 };
 
 fn x_px(ms: f32) -> f32 { return (ms - view.start_ms) / view.span_ms * view.width_px; }
@@ -58,6 +59,7 @@ fn vs_rect(@builtin(vertex_index) vi: u32, inst: Instance) -> Out {
   out.y_units = mix(inst.geom.z, inst.geom.w, c.y);
   out.uv = c;
   out.mode = inst.style.y;
+  out.tops = inst.style.zw;
   return out;
 }
 
@@ -80,6 +82,7 @@ fn vs_segment(@builtin(vertex_index) vi: u32, inst: Instance) -> Out {
   out.y_units = p.y / view.height_px * 100.0;
   out.uv = c;
   out.mode = inst.style.y;
+  out.tops = vec2<f32>(0.0, 0.0);
   return out;
 }
 
@@ -106,6 +109,8 @@ fn fs_main(in: Out) -> @location(0) vec4<f32> {
   if (mode == 1) {
     rgb = energy_rgb(in.y_units);
   } else if (mode == 2) {
+    // Fill only under the energy line, whose height runs from tops.x on the left to tops.y on the right.
+    if (in.y_units < mix(in.tops.x, in.tops.y, in.uv.x)) { discard; }
     rgb = energy_rgb(in.y_units);
     alpha = alpha * energy_fill_alpha(in.y_units);
   } else if (mode == 3) {

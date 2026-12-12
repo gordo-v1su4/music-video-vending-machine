@@ -162,6 +162,7 @@ button:disabled { opacity: 0.4; }
   color: var(--accent-strong);
   box-shadow: 0 10px 24px -14px rgb(167 139 250 / 70%);
 }
+.brand { letter-spacing: 0; }
 .project-switcher select { background: var(--panel); }
 nav button {
   position: relative;

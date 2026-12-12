@@ -129,6 +129,12 @@ export function analyze(samples: Float32Array, sampleRate = SAMPLE_RATE): SongAn
     for (let i = start; i < end; i++) sum += samples[i] * samples[i];
     values.push(Math.sqrt(sum / Math.max(1, end - start)));
   }
+  // Smooth over half a second, as an energy curve should read as builds and drops rather than single drum hits.
+  const smoothed = values.map((_, i) => {
+    const from = Math.max(0, i - 2), to = Math.min(values.length, i + 3);
+    return values.slice(from, to).reduce((a, b) => a + b, 0) / (to - from);
+  });
+  values.splice(0, values.length, ...smoothed);
   const loudest = Math.max(...values, 1e-9);
   const energy = { values: values.map((v) => Number((v / loudest).toFixed(4))), sampleRateHz: rate, startMs: 0 };
   for (const section of sections) {

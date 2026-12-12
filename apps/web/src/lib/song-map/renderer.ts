@@ -50,8 +50,8 @@ export async function createRenderer(canvas: HTMLCanvasElement, prefer: Renderer
     try {
       const gpu = await WebGpuRenderer.create(canvas, onLost);
       if (gpu) return gpu;
-    } catch {
-      /* fall through to Canvas 2D */
+    } catch (error) {
+      console.warn('Song map: WebGPU unavailable, drawing with Canvas 2D.', error);
     }
   }
   return new Canvas2dRenderer(canvas);
@@ -245,6 +245,16 @@ class Canvas2dRenderer implements SongMapRenderer {
         ctx.globalAlpha = 1;
         continue;
       }
+      let area: { bottom: number } | null = null;
+      let areaEnd = 0;
+      const closeArea = () => {
+        if (!area) return;
+        ctx.lineTo(areaEnd, area.bottom);
+        ctx.closePath();
+        ctx.fillStyle = fill;
+        ctx.fill();
+        area = null;
+      };
       for (let o = 0; o < d.length; o += FLOATS) {
         let x0 = x(d[o]), x1 = x(d[o + 1]);
         if (x1 < -8 || x0 > width + 8) continue;
@@ -256,6 +266,7 @@ class Canvas2dRenderer implements SongMapRenderer {
         }
         const y0 = y(d[o + 2]), y1 = y(d[o + 3]);
         const mode = d[o + 5];
+        if (mode !== MODE.gradientFill) closeArea();
         if (mode === MODE.ramp) {
           ctx.fillStyle = color(d, o);
           ctx.beginPath();
@@ -266,10 +277,22 @@ class Canvas2dRenderer implements SongMapRenderer {
           ctx.fill();
           continue;
         }
-        ctx.fillStyle = mode === MODE.gradientFill ? fill : color(d, o);
-        // Overlap neighbouring fill columns by one device pixel so no seams show between them.
-        ctx.fillRect(x0, y0, x1 - x0 + (mode === MODE.gradientFill ? 1 : 0), y1 - y0);
+        if (mode === MODE.gradientFill) {
+          // Consecutive fill columns join into one shape under the energy line, so no seams show between them.
+          if (!area) {
+            area = { bottom: y1 };
+            ctx.beginPath();
+            ctx.moveTo(x0, y1);
+            ctx.lineTo(x0, y(d[o + 6]));
+          }
+          ctx.lineTo(x1, y(d[o + 7]));
+          areaEnd = x1;
+          continue;
+        }
+        ctx.fillStyle = color(d, o);
+        ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
       }
+      closeArea();
     }
   }
   destroy() {
