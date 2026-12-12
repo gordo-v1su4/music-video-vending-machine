@@ -48,6 +48,16 @@ Use the project-local [Impeccable skill](.agents/skills/impeccable/SKILL.md) for
 
 For existing surfaces, use scoped audit/refinement rather than treating each change as a redesign. Record mechanical checks separately from observed browser behavior, and never report browser emulation as physical-device or Windows WebView2 acceptance. See `docs/ui-design-workflow.md` for provenance and verification expectations.
 
+Studio styling lives in `apps/web/src/polish.css` (loaded after `app.css`): one violet accent (`#a78bfa`), charcoal surfaces, no pure white, Geist Mono for timecodes and measured numbers. Keep motion to the one GSAP view reveal in `apps/web/src/lib/motion.ts`, and honour reduced motion.
+
+The Song analysis map and the player-bar overview are drawn by `apps/web/src/lib/song-map/` (WebGPU, with a Canvas 2D fallback). Build geometry in `scene.ts` once per data change; per-frame work is limited to the view uniform and the playhead instances. After editing `song-map.wgsl`, validate it with naga and keep the Canvas 2D path drawing the same thing.
+
+On the dev server, `?sample` loads a built-in sample song without the coordinator, Convex or RustFS (`apps/web/src/lib/sample-studio/`, dev only), `?perf` shows frame timing, and `?renderer=2d` forces the Canvas 2D fallback. Report frame numbers from `?perf`, and say whether WebGPU or the fallback was running. The latest status is in `HANDOFF-2026-12-11.md`.
+
+## Pull requests and reviews
+
+Do all the work on one branch and open one PR at the end; no small PRs. Ask the user before tagging Greptile (`@greptileai`) on any PR, every time.
+
 ## Agent skills
 
 ### H3 prompt compilation

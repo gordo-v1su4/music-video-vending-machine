@@ -41,6 +41,8 @@ bun install --frozen-lockfile
 bun run dev
 ```
 
+Without the backend, open the dev server with `?sample` to load a built-in sample song (dev only, saves nothing). Add `?perf` for a frame-time readout and `?renderer=2d` to compare the song map's Canvas 2D fallback with WebGPU.
+
 ## Verification
 
 ```powershell
