@@ -3,9 +3,12 @@
   import Icon from './Icon.svelte';
   import { type AnalysisJob, type Asset, type SongAnalysis, type StudioApi, type TranscriptionJob } from './api';
   import { time } from './timing';
-  import { sampledWaveform } from './waveform';
+  import SongMapCanvas from './song-map/SongMapCanvas.svelte';
+  import { buildScene } from './song-map/scene';
+  import { songOverview } from './song-map/overview.svelte';
+  import type { RendererKind } from './song-map/renderer';
   import { studioClock } from './studio-clock.svelte';
-  import { buildCutMap, energyAt, hitCurve, type CutSource } from './cut-map';
+  import { buildCutMap, hitCurve } from './cut-map';
   import { beatMsFrom, findImpacts, findStutters, planChunks } from './edit-plan';
 
   let { client, projectId, asset, source, lyrics = [], available, locked, hasSections, focus, onUse, onError }: {
@@ -24,15 +27,18 @@
   // The studio Transport is the only player; this map shows its playhead and seeks through it.
   const playing = $derived(studioClock.playing);
   const positionMs = $derived(studioClock.songMs);
-  let waveform = $state('');
+  // Waveform peaks, sampled in a worker so a long song never stalls the page while it loads.
+  let peaks = $state.raw<Float32Array | null>(null);
   let waveformProblem = $state('');
+  let rendererKind = $state<RendererKind | null>(null);
   $effect(() => {
     const url = source, ready = job?.status === 'completed', durationMs = asset.durationMs ?? 0, sizeBytes = asset.sizeBytes;
     let disposed = false;
     const abort = new AbortController();
     let context: AudioContext | undefined;
+    let worker: Worker | undefined;
     async function decode() {
-      waveform = ''; waveformProblem = '';
+      peaks = null; waveformProblem = '';
       if (!url || !ready) return;
       // Bound decoded memory; measured energy remains available for larger media.
       if (durationMs <= 0 || durationMs > 600_000 || sizeBytes > 32 * 1024 * 1024) {
@@ -48,13 +54,21 @@
         context = new AudioContext({ sampleRate: 8000 });
         const buffer = await context.decodeAudioData(bytes);
         if (disposed) return;
-        const channels = Array.from({ length: Math.min(2, buffer.numberOfChannels) }, (_, i) => buffer.getChannelData(i));
-        waveform = sampledWaveform(channels);
+        // Copies, so the decoded buffer can be released while the worker samples them.
+        const channels = Array.from({ length: Math.min(2, buffer.numberOfChannels) }, (_, i) => buffer.getChannelData(i).slice());
+        if (context.state !== 'closed') await context.close();
+        worker = new Worker(new URL('./waveform.worker.ts', import.meta.url), { type: 'module' });
+        const sampled = await new Promise<Float32Array>((resolve, reject) => {
+          worker!.onmessage = (event: MessageEvent<{ peaks: Float32Array }>) => resolve(event.data.peaks);
+          worker!.onerror = () => reject(new Error('Waveform sampling failed'));
+          worker!.postMessage({ id: 1, channels }, channels.map((c) => c.buffer));
+        });
+        if (!disposed) peaks = sampled;
       } catch { if (!disposed) waveformProblem = 'Waveform could not load. The measured energy and section timing are still available.'; }
-      finally { if (context?.state !== 'closed') await context?.close(); }
+      finally { worker?.terminate(); worker = undefined; if (context && context.state !== 'closed') await context.close(); }
     }
     void decode();
-    return () => { disposed = true; abort.abort(); };
+    return () => { disposed = true; abort.abort(); worker?.terminate(); };
   });
   const result = $derived(job?.status === 'completed' && job.sha256 === asset.sha256 ? job.result : null);
   const currentCue = $derived(result?.sections.findIndex(s => positionMs >= s.startMs && positionMs < s.endMs) ?? -1);
@@ -99,7 +113,6 @@
       exportState = res.ok ? `Saved ${data.chunks} chunks for the pipeline` : (data.error ?? 'Could not save');
     } catch { exportState = 'Review server not running'; }
   }
-  const cutColor: Record<CutSource, string> = { section: '#f4f4f5', onset: '#c4b5fd', energy: '#f0abfc', lyric: '#c4b5fd', split: '#71717a' };
   const cutStats = $derived.by(() => {
     if (!cutMap) return null;
     const inView = cutMap.slots.filter((x) => x.startMs < viewStart + span && x.endMs > viewStart);
@@ -111,12 +124,11 @@
   const MIN_SPAN_MS = 4000;
   let viewStart = $state(0);
   let viewSpan = $state(0); // 0 = whole song
-  let mapEl = $state<SVGSVGElement>();
+  let mapEl = $state<HTMLCanvasElement>();
   let drag: { x: number; start: number; moved: boolean } | null = null;
   const durationMs = $derived(result?.durationMs ?? 1);
   const span = $derived(viewSpan ? Math.min(viewSpan, durationMs) : durationMs);
   const zoomed = $derived(span < durationMs);
-  const viewBox = $derived(`${(viewStart / durationMs) * 1000} 0 ${(span / durationMs) * 1000} 100`);
   function setView(start: number, nextSpan: number) {
     const width = Math.max(MIN_SPAN_MS, Math.min(durationMs, nextSpan));
     viewSpan = width >= durationMs ? 0 : width;
@@ -195,26 +207,17 @@
       .filter((v) => v.left < 100 && v.left + v.width > 0 && v.width > 4),
   );
   // The energy curve leads: at whole-song scale it shows builds and drops; the waveform is faint texture behind it.
-  const energyArea = $derived.by(() => {
-    const points = energyPath.split(' ').filter(Boolean);
-    if (!points.length) return '';
-    return `${points[0].split(',')[0]},90 ${energyPath} ${points.at(-1)!.split(',')[0]},90`;
-  });
-  const energyPath = $derived.by(() => {
-    if (!result) return '';
-    const { values, sampleRateHz, startMs } = result.energy;
-    const first = Math.max(0, Math.floor(((viewStart - startMs) * sampleRateHz) / 1000) - 1);
-    const last = Math.min(values.length, Math.ceil(((viewStart + span - startMs) * sampleRateHz) / 1000) + 2);
-    const stride = Math.max(1, Math.ceil((last - first) / 500));
-    const points: string[] = [];
-    for (let i = first; i < last; i += stride) {
-      const x = (startMs + i * 1000 / sampleRateHz) / result.durationMs * 1000;
-      if (x > 1000) break;
-      let peak = 0;
-      for (let j = i; j < Math.min(values.length, i + stride); j++) peak = Math.max(peak, values[j]);
-      points.push(`${x.toFixed(2)},${(90 - Math.min(1, peak) * 80).toFixed(2)}`);
-    }
-    return points.join(' ');
+  // Geometry is built once per analysis, density or lyric change; zooming and playback only redraw it.
+  const scene = $derived(result ? buildScene({
+    durationMs: result.durationMs, sections: result.sections, energy: result.energy, onsetsMs: result.onsetsMs,
+    beatsMs: result.beatsMs, lyrics, waveform: peaks, cutMap, editPlan,
+  }) : null);
+
+  // Share a compact overview with the player bar, built once per analysis.
+  $effect(() => {
+    if (!result) return;
+    songOverview.assetId = asset.id;
+    songOverview.scene = buildScene({ compact: true, durationMs: result.durationMs, sections: result.sections, energy: result.energy, onsetsMs: [], beatsMs: [] });
   });
 
   $effect(() => {
@@ -289,7 +292,7 @@
       </div>
     {/if}
     <div class="map-tools">
-      <span class="map-hint">{zoomed ? `Showing ${time(viewStart)}–${time(viewStart + span)}` : 'Whole song'} · Ctrl + scroll to zoom · drag to move · click to jump</span>
+      <span class="map-hint">{zoomed ? `Showing ${time(viewStart)}–${time(viewStart + span)}` : 'Whole song'} · Ctrl + scroll to zoom · drag to move · click to jump{#if rendererKind}<span class="renderer" title="How the song map is drawn. Add ?renderer=2d to the address to compare.">{rendererKind === 'webgpu' ? 'WebGPU' : 'Canvas 2D'}</span>{/if}</span>
       <div class="map-buttons">
         <button class="quiet" onclick={() => zoomBy(2)} disabled={!zoomed} aria-label="Zoom out">−</button>
         <button class="quiet" onclick={() => zoomBy(0.5, positionMs > 0 ? positionMs : undefined)} disabled={span <= MIN_SPAN_MS} aria-label="Zoom in">+</button>
@@ -297,54 +300,19 @@
       </div>
     </div>
     <div class="map">
-    <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-    <svg bind:this={mapEl} {viewBox} preserveAspectRatio="none" role="img" tabindex="0"
-      aria-label="Song energy curve and waveform with detected sections shaded by duration. Plus and minus zoom; arrow keys move the playhead."
-      class="energy-curve" class:zoomed onwheel={onMapWheel} onpointerdown={onMapDown} onpointermove={onMapMove} onpointerup={onMapUp} onpointercancel={() => (drag = null)} onkeydown={onMapKey}>
-      {#each result.sections as section, i (i)}
-        <!-- Sections tile edge to edge; boundaries are a 1px divider that stays thin at any zoom. -->
-        <rect x={section.startMs / result.durationMs * 1000} y="0" width={Math.max(0, (section.endMs - section.startMs) / result.durationMs * 1000)} height="100" fill={section.endMs-section.startMs < 16000 ? '#60a5fa' : section.endMs-section.startMs < 28000 ? '#818cf8' : '#a78bfa'} fill-opacity={currentCue === i ? 0.22 : 0.08} class="section-band" />
-        {#if i > 0}<line x1={section.startMs / result.durationMs * 1000} x2={section.startMs / result.durationMs * 1000} y1="0" y2="100" stroke="#0b0b0d" stroke-width="1" vector-effect="non-scaling-stroke" />{/if}
-      {/each}
-      <defs>
-        <linearGradient id="energy-line-{uid}" gradientUnits="userSpaceOnUse" x1="0" y1="90" x2="0" y2="10">
-          <stop offset="0" stop-color="#6366f1" /><stop offset="0.55" stop-color="#a78bfa" /><stop offset="1" stop-color="#f0abfc" />
-        </linearGradient>
-        <linearGradient id="energy-fill-{uid}" gradientUnits="userSpaceOnUse" x1="0" y1="90" x2="0" y2="10">
-          <stop offset="0" stop-color="#6366f1" stop-opacity="0.02" /><stop offset="0.55" stop-color="#a78bfa" stop-opacity="0.2" /><stop offset="1" stop-color="#f0abfc" stop-opacity="0.42" />
-        </linearGradient>
-        <linearGradient id="played-{uid}" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#a78bfa" stop-opacity="0.09" /><stop offset="1" stop-color="#a78bfa" stop-opacity="0.02" />
-        </linearGradient>
-      </defs>
-      <rect x="0" y="0" width={Math.max(0, positionMs / result.durationMs * 1000)} height="100" fill="url(#played-{uid})" />
-      {#if waveform}<polygon points={waveform} fill="#b4b4be" fill-opacity="0.09" />{/if}
-      <polygon points={energyArea} fill="url(#energy-fill-{uid})" />
-      <!-- Two soft strokes under the line give it a glow that stays the same width at every zoom. -->
-      <polyline points={energyPath} fill="none" stroke="url(#energy-line-{uid})" stroke-opacity="0.14" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" />
-      <polyline points={energyPath} fill="none" stroke="url(#energy-line-{uid})" stroke-opacity="0.3" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" />
-      <polyline points={energyPath} fill="none" stroke="url(#energy-line-{uid})" stroke-width="1.5" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
-      {#each result.onsetsMs as onset,i(i)}<line x1={onset / result.durationMs * 1000} x2={onset / result.durationMs * 1000} y1="88" y2="93" stroke="#a1a1aa" stroke-opacity={zoomed ? 0.6 : 0.3} stroke-width="1" vector-effect="non-scaling-stroke"/>{/each}
-      {#each lyrics as chunk,i(i)}<rect x={chunk.startMs / result.durationMs * 1000} width={Math.max(1,(chunk.endMs-chunk.startMs)/result.durationMs*1000)} y="4" height="6" fill="#c4b5fd" fill-opacity="0.7" />{/each}
-      {#each result.beatsMs as beat, i (i)}<line x1={beat / result.durationMs * 1000} x2={beat / result.durationMs * 1000} y1="94" y2="100" stroke="#d4d4d8" stroke-opacity="0.55" stroke-width="1" vector-effect="non-scaling-stroke" />{/each}
-      {#if editPlan}
-        {#each editPlan.chunks as chunk, i (chunk.index)}<rect x={chunk.startMs / result.durationMs * 1000} y="0" width={(chunk.endMs - chunk.startMs) / result.durationMs * 1000} height="3.5" fill={i % 2 ? '#a78bfa' : '#6366f1'} fill-opacity="0.75" />{/each}
-        {#each editPlan.impacts as impact, i (i)}<line x1={impact.ms / result.durationMs * 1000} x2={impact.ms / result.durationMs * 1000} y1="5" y2="10" stroke="#fafafa" stroke-opacity="0.85" stroke-width="1.5" vector-effect="non-scaling-stroke" />{/each}
-        {#each editPlan.stutters as stutter, i (i)}{#each stutter.onsetsMs as ms, j (j)}<line x1={ms / result.durationMs * 1000} x2={ms / result.durationMs * 1000} y1="11" y2="19" stroke="#a6cbbb" stroke-width="1.5" vector-effect="non-scaling-stroke" />{/each}{/each}
-      {/if}
-      {#if cutMap}
-        {#each cutMap.builds as build, i (i)}<polygon points="{build.startMs / result.durationMs * 1000},90 {build.endMs / result.durationMs * 1000},90 {build.endMs / result.durationMs * 1000},{90 - build.rise * 60}" fill="#f59e0b" fill-opacity="0.16" stroke="#f59e0b" stroke-opacity="0.5" stroke-width="1" vector-effect="non-scaling-stroke" />{/each}
-        {#each cutMap.cuts as cut, i (i)}<line x1={cut.ms / result.durationMs * 1000} x2={cut.ms / result.durationMs * 1000} y1={cut.source === 'section' ? 12 : 90} y2={cut.source === 'section' ? 92 : 88 - Math.min(1, energyAt(result.energy, cut.ms)) * 80} stroke={cutColor[cut.source]} stroke-opacity={cut.source === 'section' ? 0.55 : 0.45 + cut.score * 0.45} stroke-width="1" stroke-dasharray={cut.source === 'split' ? '3 3' : undefined} vector-effect="non-scaling-stroke" />{/each}
-      {/if}
-      <line x1={positionMs/result.durationMs*1000} x2={positionMs/result.durationMs*1000} y1="0" y2="100" stroke="#a78bfa" stroke-opacity="0.35" stroke-width="6" vector-effect="non-scaling-stroke"/>
-      <line x1={positionMs/result.durationMs*1000} x2={positionMs/result.durationMs*1000} y1="0" y2="100" stroke="#ece8fb" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
-    </svg>
+    {#if scene}
+      <SongMapCanvas bind:canvas={mapEl} {scene} viewStartMs={viewStart} spanMs={span} {positionMs}
+        current={result.sections[currentCue] ?? null} onrenderer={(kind) => (rendererKind = kind)}
+        role="img" tabindex={0} class={zoomed ? 'energy-curve zoomed' : 'energy-curve'}
+        aria-label="Song energy curve and waveform with detected sections shaded by duration. Plus and minus zoom; arrow keys move the playhead."
+        onwheel={onMapWheel} onpointerdown={onMapDown} onpointermove={onMapMove} onpointerup={onMapUp} onpointercancel={() => (drag = null)} onkeydown={onMapKey} />
+    {/if}
     <div class="map-labels" aria-hidden="true">
       {#each visibleSections as v (v.section.startMs)}<span class:current={result.sections[currentCue] === v.section} style="left: {Math.max(0, v.left)}%">{v.section.originalLabel}</span>{/each}
     </div>
     {#if positionMs >= viewStart && positionMs <= viewStart + span}<span class="playhead-cap" aria-hidden="true" style="left: clamp(30px, {((positionMs - viewStart) / span) * 100}%, calc(100% - 30px))">{time(positionMs)}</span>{/if}
     </div>
-    <div class="time-axis"><span>{time(viewStart)}</span><span>Energy{waveform ? ' · waveform' : ''} · onsets · beats{lyrics.length ? ' · lyric phrases' : ''}</span><span>{time(viewStart + span)}</span></div>
+    <div class="time-axis"><span>{time(viewStart)}</span><span>Energy{peaks ? ' · waveform' : ''} · onsets · beats{lyrics.length ? ' · lyric phrases' : ''}</span><span>{time(viewStart + span)}</span></div>
     {#if waveformProblem}<p class="small-note">{waveformProblem}</p>{/if}
     <div class="map-legend" aria-label="Section duration color legend"><span><i class="short"></i>Under 16s</span><span><i class="medium"></i>16–28s</span><span><i class="long"></i>28s and longer</span>{#if lyrics.length}<span><i class="lyrics"></i>Lyric phrases</span>{/if}<span><i class="cut-onset"></i>Cut on an onset</span><span><i class="cut-energy"></i>Cut on an energy jump</span><span><i class="cut-section"></i>Cut at a section change</span><span><i class="build"></i>Build (speed-ramp candidate)</span><span><i class="chunk-band"></i>Prompt chunk (one generation)</span><span><i class="stutter-mark"></i>Stutter (roll / triplet)</span><span><i class="impact-mark"></i>Impact (flash / pulse)</span><span><i class="tick-onset"></i>Onsets (grey row)</span><span><i class="tick-beat"></i>Beats (bottom row)</span></div>
     <div class="detected-sections" aria-label="Detected musical sections">
@@ -394,12 +362,12 @@
   .map-buttons button { min-width: 34px; }
   .map { position: relative; border: 1px solid var(--hairline-strong, #3f3f46); border-radius: 12px; overflow: hidden; background: radial-gradient(90% 120% at 50% 110%, rgb(167 139 250 / 10%), transparent 60%), #0a0a0c; box-shadow: 0 1px 0 rgb(255 255 255 / 3%) inset; }
   .map::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, rgb(10 10 12 / 28%), transparent 18%, transparent 82%, rgb(10 10 12 / 30%)); }
-  .energy-curve { display: block; width: 100%; height: 168px; background: transparent; cursor: crosshair; touch-action: pan-y; }
-  .section-band { transition: fill-opacity 0.35s cubic-bezier(0.16, 1, 0.3, 1); }
+  .map :global(.energy-curve) { display: block; width: 100%; height: 168px; background: transparent; cursor: crosshair; touch-action: pan-y; }
+  .renderer { margin-left: 10px; padding: 1px 7px; border-radius: 999px; font-family: var(--mono, inherit); font-size: 10.5px; color: var(--text-3, #a1a1aa); border: 1px solid var(--hairline-strong, #3f3f46); }
   .playhead-cap { position: absolute; bottom: 6px; z-index: 1; transform: translateX(-50%); padding: 2px 6px; border-radius: 999px; font-family: var(--mono, inherit); font-size: 10.5px; font-feature-settings: "tnum" 1; color: #ece8fb; background: rgb(24 18 40 / 88%); border: 1px solid rgb(167 139 250 / 45%); box-shadow: 0 0 14px rgb(167 139 250 / 35%); pointer-events: none; white-space: nowrap; }
-  .energy-curve.zoomed { cursor: grab; }
-  .energy-curve.zoomed:active { cursor: grabbing; }
-  .energy-curve:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .map :global(.energy-curve.zoomed) { cursor: grab; }
+  .map :global(.energy-curve.zoomed:active) { cursor: grabbing; }
+  .map :global(.energy-curve:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
   .map-labels { position: absolute; inset: 22px 0 auto 0; z-index: 1; pointer-events: none; }
   .map-labels span { position: absolute; margin-left: 4px; padding: 1px 6px; border-radius: 5px; font-size: 11px; color: var(--text-2, #d4d4d8); background: rgb(10 10 12 / 55%); white-space: nowrap; text-transform: capitalize; transition: color 0.3s, background-color 0.3s, box-shadow 0.3s; }
   .map-labels span.current { color: #ece8fb; background: rgb(167 139 250 / 24%); box-shadow: inset 0 0 0 1px rgb(167 139 250 / 45%); }

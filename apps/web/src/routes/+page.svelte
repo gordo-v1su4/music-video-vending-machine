@@ -1,6 +1,6 @@
 <script lang="ts">
   import Icon, { type IconName } from "$lib/Icon.svelte";
-  import { onMount, onDestroy } from "svelte";
+  import { onMount, onDestroy, tick } from "svelte";
   import {
     StudioApi,
     ApiError,
@@ -14,6 +14,8 @@
     type TranscriptionJob,
   } from "$lib/api";
   import Transport from "$lib/Transport.svelte";
+  import PerfHud from "$lib/PerfHud.svelte";
+  import { revealView } from "$lib/motion";
   import TakeReview from "$lib/TakeReview.svelte";
   import ProductionStudio from "$lib/ProductionStudio.svelte";
   import FirstCut from "$lib/FirstCut.svelte";
@@ -28,8 +30,17 @@
   import "../app.css";
   import "../polish.css";
 
+  // ?perf in the address shows a frame-time readout for before/after comparisons.
+  const showPerf = typeof location !== "undefined" && new URLSearchParams(location.search).has("perf");
   type View = "Story" | "References" | "Production" | "Review";
   let view = $state<View>("Story");
+  let canvasColumn = $state<HTMLElement>();
+  // Each view's content rises in once when it opens (motion.ts); staying in a view never replays it.
+  $effect(() => {
+    void view;
+    const column = canvasColumn;
+    if (column) void tick().then(() => revealView(column));
+  });
   const defaultOrigin =
     import.meta.env.VITE_API_ORIGIN || "http://127.0.0.1:5199";
   let origin = $state(defaultOrigin);
@@ -448,7 +459,15 @@
     ];
   }
   onMount(() => {
-    void connect();
+    // Dev server only: ?sample answers the studio API with a built-in sample song (lib/sample-studio).
+    const start = async () => {
+      if (import.meta.env.DEV && new URLSearchParams(location.search).has("sample")) {
+        const { installSampleStudio } = await import("$lib/sample-studio/install");
+        installSampleStudio();
+      }
+      await connect();
+    };
+    void start();
     const timer = setInterval(() => void checkSession(), 15000);
     return () => clearInterval(timer);
   });
@@ -678,7 +697,7 @@
         </section>{/if}
     {:else}
       <div class="workspace" class:inspector-collapsed={inspectorCollapsed}>
-        <section class="canvas-column">
+        <section class="canvas-column" bind:this={canvasColumn}>
           <div class="view-heading">
             <div>
               <h1>
@@ -1363,3 +1382,4 @@
     {/if}
   </main>
 </div>
+{#if showPerf}<PerfHud />{/if}

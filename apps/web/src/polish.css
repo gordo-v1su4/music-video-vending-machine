@@ -162,6 +162,7 @@ button:disabled { opacity: 0.4; }
   color: var(--accent-strong);
   box-shadow: 0 10px 24px -14px rgb(167 139 250 / 70%);
 }
+.brand { letter-spacing: 0; }
 .project-switcher select { background: var(--panel); }
 nav button {
   position: relative;
@@ -304,22 +305,7 @@ nav button.active .nav-glyph { color: var(--accent-strong); }
 .shot-row,
 .export-note { border-top-color: var(--hairline); }
 
-/* Each view eases in when it opens. Content that stays mounted does not replay. */
-.canvas-column > * {
-  animation: view-rise 0.42s var(--ease) both;
-}
-.canvas-column > *:nth-child(2) { animation-delay: 0.04s; }
-.canvas-column > *:nth-child(3) { animation-delay: 0.08s; }
-.section-grid > *,
-.reference-grid > * {
-  animation: view-rise 0.5s var(--ease) both;
-}
-.section-grid > *:nth-child(2n) { animation-delay: 0.04s; }
-.section-grid > *:nth-child(3n) { animation-delay: 0.08s; }
-@keyframes view-rise {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: none; }
-}
+/* View entrances are authored once in lib/motion.ts (GSAP). */
 
 /* ---------- Transport ---------- */
 .transport {
@@ -377,6 +363,17 @@ nav button.active .nav-glyph { color: var(--accent-strong); }
 .playhead:hover::-moz-range-thumb,
 .playhead:focus-visible::-moz-range-thumb { background: var(--accent); }
 
+.transport .overview {
+  display: block;
+  width: 100%;
+  height: 34px;
+  margin-top: 10px;
+  border-radius: 8px;
+  border: 1px solid var(--hairline);
+  background: #0a0a0c;
+  cursor: pointer;
+  touch-action: pan-y;
+}
 .timeline { gap: 4px; }
 .timeline > button {
   position: relative;
@@ -414,9 +411,6 @@ nav button.active .nav-glyph { color: var(--accent-strong); }
 .review-tabs button.active { background: var(--accent-soft); color: var(--text); box-shadow: inset 0 0 0 1px rgb(167 139 250 / 25%); }
 
 @media (prefers-reduced-motion: reduce) {
-  .canvas-column > *,
-  .section-grid > *,
-  .reference-grid > *,
   .little-orbit,
   .light-beam { animation: none !important; }
   .primary:active:not(:disabled),
