@@ -59,6 +59,14 @@ _Avoid_: Character, outfit (when referring to the full approved variant)
 The approved visual reference set anchoring one Character Look for generation.
 _Avoid_: Character profile, character identity profile
 
+**Location**:
+A persistent place whose recognizable layout, materials and light should remain stable wherever it appears in the video.
+_Avoid_: Set, scene (a scene happens in a Location)
+
+**Location plate**:
+The approved visual reference set anchoring one Location for generation. Like a Character sheet, it must be approved before any shot set in that Location is generated.
+_Avoid_: Background, environment image
+
 **Sequence**:
 A contiguous group of clips and their shots planned and reviewed together as part of the musical edit.
 _Avoid_: Shot

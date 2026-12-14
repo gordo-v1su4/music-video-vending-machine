@@ -4,8 +4,20 @@
     {
       "name": "web",
       "runtimeExecutable": "bun",
-      "runtimeArgs": ["run", "--cwd=apps/web", "dev"],
+      "runtimeArgs": [
+        "run",
+        "--cwd=apps/web",
+        "dev"
+      ],
       "port": 5198
+    },
+    {
+      "name": "coordinator",
+      "runtimeExecutable": "bun",
+      "runtimeArgs": [
+        "scripts/dev-coordinator.mjs"
+      ],
+      "port": 5199
     }
   ]
 }
