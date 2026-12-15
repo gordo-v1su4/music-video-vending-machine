@@ -271,7 +271,7 @@
   {/if}
   {#if result}
     <dl class="analysis-facts">
-      <div class="fact lead"><dt>Tempo measured</dt><dd>{result.bpm.toFixed(2)}<small>BPM</small></dd></div>
+      <div class="fact lead"><dt>Tempo</dt><dd title={`Measured ${result.bpm.toFixed(2)} BPM`}>{Math.round(result.bpm)}<small>BPM</small></dd></div>
       <div class="fact"><dt>Beats</dt><dd>{result.beatsMs.length}</dd></div>
       <div class="fact"><dt>Musical sections</dt><dd>{result.sections.length}</dd></div>
       <div class="fact"><dt>Length</dt><dd>{time(result.durationMs)}</dd></div>
