@@ -608,7 +608,7 @@ impl Project {
                 )?;
                 // Approval cannot be written directly: only an unchanged approved board keeps it.
                 require(
-                    !storyboard.approved || self.storyboards.iter().any(|old| *old == storyboard),
+                    !storyboard.approved || self.storyboards.contains(&storyboard),
                     "A new or changed storyboard needs its own approval.",
                 )?;
                 self.storyboards
