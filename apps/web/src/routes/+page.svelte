@@ -91,6 +91,13 @@
     if (project && (view === "Review" || !pilotCut.info)) void pilotCut.load();
   });
   // Collapsible right inspector; remembered per browser.
+  let sidebarCollapsed = $state(
+    (() => { try { return localStorage.getItem("mvvm.sidebarCollapsed") === "1"; } catch { return false; } })(),
+  );
+  function toggleSidebar() {
+    sidebarCollapsed = !sidebarCollapsed;
+    try { localStorage.setItem("mvvm.sidebarCollapsed", sidebarCollapsed ? "1" : "0"); } catch { /* storage unavailable */ }
+  }
   let inspectorCollapsed = $state(
     (() => { try { return localStorage.getItem("mvvm.inspectorCollapsed") === "1"; } catch { return false; } })(),
   );
@@ -483,8 +490,15 @@
 >
 
 <a class="skip-link" href="#studio-content">Skip to workspace</a>
-<div class="studio-shell">
+<div class="studio-shell" class:sidebar-collapsed={sidebarCollapsed}>
   <aside class="sidebar">
+    <button
+      class="sidebar-toggle"
+      aria-expanded={!sidebarCollapsed}
+      title={sidebarCollapsed ? "Show sidebar" : "Hide sidebar"}
+      onclick={toggleSidebar}
+      ><Icon name="chevron" size={16} /><span class="sr-only">{sidebarCollapsed ? "Show sidebar" : "Hide sidebar"}</span></button
+    >
     <button
       onclick={showLibrary}
       disabled={dirty || busy}
@@ -522,13 +536,14 @@
           class:active={view === item}
           aria-current={view === item ? "page" : undefined}
           onclick={() => (view = item as View)}
+          title={sidebarCollapsed ? item : undefined}
           ><span class="nav-glyph" aria-hidden="true"
             ><Icon
               name={(["story", "image", "board", "production", "review"] as IconName[])[
                 i
               ]}
             /></span
-          >{item}{#if item === "Review" && candidateCount}<span
+          ><span class="nav-label">{item}</span>{#if item === "Review" && candidateCount}<span
               class="nav-count">{candidateCount}</span
             >{/if}</button
         >
@@ -767,6 +782,14 @@
               {#if masterAsset}
                 {#key `${project.id}:${masterAsset.id}`}
                   <SongAnalysis client={api} projectId={project.id} asset={masterAsset} source={urls[masterAsset.id]} lyrics={alignedTranscript?.chunks ?? []} available={serverAvailable && !connecting} locked={dirty || busy || sectionLocked} hasSections={sections.length > 0}
+                    savedCutPlan={project.cutPlan ?? null}
+                    replaceWarning={(() => {
+                      const named = sections.filter((s) => s.intent.trim()).length;
+                      const boards = project.storyboards?.length ?? 0;
+                      const parts = [named ? `${named} story sections have beats written` : "", boards ? `${boards} storyboards would be dropped when you save` : ""].filter(Boolean);
+                      return parts.length ? parts.join(", and ") + "." : "";
+                    })()}
+                    onSaveCutPlan={(plan) => void action({ type: "setCutPlan", cutPlan: plan }, `Cut timing saved: ${plan.slots.length} shots at ${plan.densityPercent}% density.`)}
                     onError={(e) => { if (e instanceof ApiError && e.status === 401) report(e); }}
                     onUse={(result) => {
                       if (dirty || busy || sectionLocked || !serverAvailable) return;

@@ -87,6 +87,23 @@ pub struct Location {
     pub plate_reference_ids: Vec<Uuid>,
     pub approved: bool,
 }
+/// One shot's place in the edit, in song time.
+#[derive(Clone, Debug, Serialize, Deserialize, ToSchema, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CutSlot {
+    pub start_ms: u64,
+    pub end_ms: u64,
+}
+/// Where the edit cuts, from the song's cut map at the owner's density. Video prompts and the
+/// edit take their shot timings from it.
+#[derive(Clone, Debug, Serialize, Deserialize, ToSchema, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CutPlan {
+    /// 10 (sparse, long shots) to 100 (dense, fast cutting).
+    pub density_percent: u8,
+    /// Consecutive shots covering the whole song.
+    pub slots: Vec<CutSlot>,
+}
 /// One still of a storyboard, with the action it shows.
 #[derive(Clone, Debug, Serialize, Deserialize, ToSchema, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -196,6 +213,8 @@ pub struct Project {
     pub locations: Vec<Location>,
     #[serde(default)]
     pub storyboards: Vec<Storyboard>,
+    #[serde(default)]
+    pub cut_plan: Option<CutPlan>,
     pub breaks: Vec<AudioBreak>,
     pub shots: Vec<Shot>,
     pub revisions: Vec<EditRevision>,
@@ -271,6 +290,11 @@ pub enum Action {
         #[serde(rename = "sectionId")]
         section_id: Uuid,
     },
+    /// Save where the edit cuts.
+    SetCutPlan {
+        #[serde(rename = "cutPlan")]
+        cut_plan: CutPlan,
+    },
     SetBreaks {
         breaks: Vec<AudioBreak>,
     },
@@ -324,6 +348,7 @@ impl Project {
             look_assignments: vec![],
             locations: vec![],
             storyboards: vec![],
+            cut_plan: None,
             breaks: vec![],
             shots: vec![],
             revisions: vec![],
@@ -355,6 +380,10 @@ impl Project {
         // Likewise for projects created before storyboards were modeled.
         if !self.storyboards.is_empty() {
             content["storyboards"] = serde_json::json!(self.storyboards);
+        }
+        // Likewise for projects created before cut timing was saved.
+        if let Some(plan) = &self.cut_plan {
+            content["cutPlan"] = serde_json::json!(plan);
         }
         format!("{:x}", Sha256::digest(content.to_string().as_bytes()))
     }
@@ -422,6 +451,7 @@ impl Project {
                 self.sections.clear();
                 self.look_assignments.clear();
                 self.storyboards.clear();
+                self.cut_plan = None;
                 self.breaks.clear();
                 self.shots.clear();
             }
@@ -598,6 +628,30 @@ impl Project {
                     "Add frames before locking the storyboard.",
                 )?;
                 board.approved = true;
+            }
+            Action::SetCutPlan { cut_plan } => {
+                require(
+                    (10..=100).contains(&cut_plan.density_percent),
+                    "Cut density must be between 10 and 100 percent.",
+                )?;
+                require(
+                    !cut_plan.slots.is_empty() && cut_plan.slots.len() <= 3000,
+                    "A cut plan holds 1 to 3,000 shots.",
+                )?;
+                require(
+                    cut_plan.slots.iter().all(|s| s.end_ms >= s.start_ms + 200),
+                    "Every shot must last at least 200 ms.",
+                )?;
+                require(
+                    cut_plan.slots.first().unwrap().start_ms == 0
+                        && cut_plan.slots.last().unwrap().end_ms == self.duration_ms()
+                        && cut_plan
+                            .slots
+                            .windows(2)
+                            .all(|w| w[0].end_ms == w[1].start_ms),
+                    "Cut timing must cover the whole song with no gaps.",
+                )?;
+                self.cut_plan = Some(cut_plan);
             }
             Action::SetBreaks { breaks } => {
                 validate_breaks(&breaks, self.duration_ms())?;

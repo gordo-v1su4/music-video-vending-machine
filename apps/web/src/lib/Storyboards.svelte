@@ -10,6 +10,7 @@
     withBoardEdit,
     type Storyboard,
   } from "./storyboards";
+  import { sectionShots, shotTimeline } from "./cut-plan";
 
   type ProjectAction = components["schemas"]["Action"];
   type Asset = components["schemas"]["Asset"];
@@ -46,6 +47,14 @@
     project.sections.filter((s) => boardFor(project, s.id).approved).length,
   );
   const problems = $derived(storyboardPlanProblems(project));
+
+  const shots = $derived(project.cutPlan && section ? sectionShots(project.cutPlan, section) : []);
+  let copied = $state(false);
+  async function copyTimeline() {
+    await navigator.clipboard.writeText(shotTimeline(shots));
+    copied = true;
+    setTimeout(() => (copied = false), 1800);
+  }
 
   let trayOpen = $state(false);
   let trayLimit = $state(48);
@@ -147,6 +156,20 @@
           >
         {/if}
       </div>
+    </div>
+
+    <div class="cut-timing">
+      {#if project.cutPlan}
+        <span class="cut-label">Cut timing · {shots.length} shots · {project.cutPlan.densityPercent}% density</span>
+        <div class="cut-bar" aria-label={`Shot lengths: ${shots.map((x) => (x.endS - x.startS).toFixed(1) + " s").join(", ")}`}>
+          {#each shots as shot, i}<span style:flex-grow={shot.endS - shot.startS} title={`Shot ${i + 1}: ${shot.startS.toFixed(2)}–${shot.endS.toFixed(2)} s`}
+              >{(shot.endS - shot.startS).toFixed(1)}</span
+            >{/each}
+        </div>
+        <button class="quiet" onclick={copyTimeline}>{copied ? "Copied" : "Copy shot timing for the prompt"}</button>
+      {:else}
+        <span class="subtle">No cut timing saved yet. Set the cut density on the Story screen and save it; video prompts take their shot timings from it.</span>
+      {/if}
     </div>
 
     <ol class="board-grid" style:--cols={draft.columns} aria-label={`${section.name} storyboard`}>
@@ -287,6 +310,14 @@
   .layout-pick button { padding: 7px 10px; font-size: 12px; background: #18181b; color: #d4d4d8; border: 0; }
   .layout-pick button.active { background: #3b2f5c; color: #fff; }
   .lock-tag { display: inline-flex; align-items: center; gap: 4px; color: #86efac; }
+  .cut-timing { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 12px; }
+  .cut-label { color: var(--muted); white-space: nowrap; }
+  .cut-bar { display: flex; flex: 1 1 320px; min-width: 240px; height: 22px; gap: 2px; }
+  .cut-bar span {
+    display: grid; place-items: center; min-width: 0; overflow: hidden; border-radius: 2px;
+    background: #2e2547; color: #c4b5fd; font-size: 10px; font-variant-numeric: tabular-nums;
+  }
+  .cut-bar span:nth-child(even) { background: #3b2f5c; }
   .board-grid {
     list-style: none; margin: 0; padding: 0; display: grid; gap: 12px;
     grid-template-columns: repeat(var(--cols), minmax(0, 1fr));

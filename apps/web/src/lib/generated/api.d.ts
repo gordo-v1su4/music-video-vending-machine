@@ -247,6 +247,10 @@ export interface components {
             /** @enum {string} */
             type: "approveStoryboard";
         } | {
+            cutPlan: components["schemas"]["CutPlan"];
+            /** @enum {string} */
+            type: "setCutPlan";
+        } | {
             breaks: components["schemas"]["AudioBreak"][];
             /** @enum {string} */
             type: "setBreaks";
@@ -347,6 +351,26 @@ export interface components {
         CreateSession: {
             clientLabel: string;
         };
+        /**
+         * @description Where the edit cuts, from the song's cut map at the owner's density. Video prompts and the
+         *     edit take their shot timings from it.
+         */
+        CutPlan: {
+            /**
+             * Format: int32
+             * @description 10 (sparse, long shots) to 100 (dense, fast cutting).
+             */
+            densityPercent: number;
+            /** @description Consecutive shots covering the whole song. */
+            slots: components["schemas"]["CutSlot"][];
+        };
+        /** @description One shot's place in the edit, in song time. */
+        CutSlot: {
+            /** Format: int64 */
+            endMs: number;
+            /** Format: int64 */
+            startMs: number;
+        };
         EditRevision: {
             approvalFingerprint: string;
             /** Format: uuid */
@@ -439,6 +463,7 @@ export interface components {
             characters?: components["schemas"]["Character"][];
             /** Format: date-time */
             createdAt: string;
+            cutPlan?: null | components["schemas"]["CutPlan"];
             /** Format: uuid */
             id: string;
             locations?: components["schemas"]["Location"][];

@@ -919,3 +919,44 @@ fn production_waits_for_every_section_board_once_storyboarding_starts() {
     );
     assert!(approve_production(&p).is_ok());
 }
+
+fn cut_plan(edges: &[u64]) -> CutPlan {
+    CutPlan {
+        density_percent: 45,
+        slots: edges
+            .windows(2)
+            .map(|w| CutSlot {
+                start_ms: w[0],
+                end_ms: w[1],
+            })
+            .collect(),
+    }
+}
+
+#[test]
+fn cut_plan_must_cover_the_song_in_order() {
+    let p = approved();
+    let set = |plan: CutPlan| Action::SetCutPlan { cut_plan: plan };
+    assert!(err(&p, set(cut_plan(&[0, 30_000]))).contains("whole song"));
+    assert!(err(&p, set(cut_plan(&[0, 100, 60_000]))).contains("at least 200 ms"));
+    let mut gap = cut_plan(&[0, 30_000, 60_000]);
+    gap.slots[1].start_ms = 31_000;
+    assert!(err(&p, set(gap)).contains("whole song"));
+    let mut wild = cut_plan(&[0, 60_000]);
+    wild.density_percent = 5;
+    assert!(err(&p, set(wild)).contains("density"));
+
+    let p = step(p, set(cut_plan(&[0, 2_000, 4_000, 60_000])));
+    assert_eq!(p.cut_plan.as_ref().unwrap().slots.len(), 3);
+    // Cut timing is part of what production approval covers.
+    assert!(!p.production_approved());
+}
+
+#[test]
+fn legacy_projects_without_cut_plan_keep_their_approval() {
+    let mut legacy = serde_json::to_value(approved()).unwrap();
+    legacy.as_object_mut().unwrap().remove("cutPlan");
+    let restored: Project = serde_json::from_value(legacy).unwrap();
+    assert!(restored.production_approved());
+    assert!(restored.cut_plan.is_none());
+}
