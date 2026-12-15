@@ -238,6 +238,15 @@ export interface components {
             /** @enum {string} */
             type: "approveLocation";
         } | {
+            storyboard: components["schemas"]["Storyboard"];
+            /** @enum {string} */
+            type: "setStoryboard";
+        } | {
+            /** Format: uuid */
+            sectionId: string;
+            /** @enum {string} */
+            type: "approveStoryboard";
+        } | {
             breaks: components["schemas"]["AudioBreak"][];
             /** @enum {string} */
             type: "setBreaks";
@@ -444,6 +453,7 @@ export interface components {
             revisions: components["schemas"]["EditRevision"][];
             sections: components["schemas"]["Section"][];
             shots: components["schemas"]["Shot"][];
+            storyboards?: components["schemas"]["Storyboard"][];
             treatment: string;
             /** Format: date-time */
             updatedAt: string;
@@ -539,6 +549,32 @@ export interface components {
             onsetsMs: number[];
             sections: components["schemas"]["MusicalSection"][];
             warnings: string[];
+        };
+        /**
+         * @description A board of stills for one story section, for the owner's check only: never sent to a model.
+         *     Approval is the lock: an approved board keeps its frames until it is unlocked.
+         */
+        Storyboard: {
+            approved: boolean;
+            /**
+             * Format: int32
+             * @description Grid columns, 2 to 4; frames read left to right, top to bottom.
+             */
+            columns: number;
+            frames: components["schemas"]["StoryboardFrame"][];
+            /** Format: uuid */
+            sectionId: string;
+        };
+        /** @description One still of a storyboard, with the action it shows. */
+        StoryboardFrame: {
+            /** Format: uuid */
+            assetId: string;
+            /** @description The action the frame shows. */
+            caption: string;
+            /** @description The owner's note on this frame. */
+            comment?: string;
+            /** Format: uuid */
+            id: string;
         };
         Transcript: {
             chunks: components["schemas"]["LyricChunk"][];

@@ -818,3 +818,104 @@ fn reference_in_use_cannot_be_removed() {
     );
     assert!(message.contains("Drowned pool"), "{message}");
 }
+
+fn board(section_id: Uuid, frames: usize) -> Storyboard {
+    Storyboard {
+        section_id,
+        columns: 3,
+        frames: (0..frames)
+            .map(|i| StoryboardFrame {
+                id: Uuid::new_v4(),
+                asset_id: Uuid::new_v4(),
+                caption: format!("Frame {}", i + 1),
+                comment: String::new(),
+            })
+            .collect(),
+        approved: false,
+    }
+}
+fn set_board(p: Project, b: Storyboard) -> Project {
+    step(p, Action::SetStoryboard { storyboard: b })
+}
+fn board_err(p: &Project, b: Storyboard) -> String {
+    err(p, Action::SetStoryboard { storyboard: b })
+}
+
+#[test]
+fn legacy_projects_without_storyboards_keep_their_approval() {
+    let mut legacy = serde_json::to_value(approved()).unwrap();
+    legacy.as_object_mut().unwrap().remove("storyboards");
+    let restored: Project = serde_json::from_value(legacy).unwrap();
+    assert!(restored.production_approved());
+    assert!(restored.storyboards.is_empty());
+}
+
+#[test]
+fn storyboard_layout_and_frame_limits() {
+    let p = approved();
+    let section = p.sections[0].id;
+    assert!(board_err(&p, board(Uuid::new_v4(), 9)).contains("Unknown section"));
+    assert!(board_err(&p, board(section, 17)).contains("at most 16"));
+    let mut wide = board(section, 9);
+    wide.columns = 5;
+    assert!(board_err(&p, wide).contains("2 to 4 columns"));
+    let mut twin = board(section, 2);
+    twin.frames[1].id = twin.frames[0].id;
+    assert!(board_err(&p, twin).contains("Duplicate"));
+}
+
+#[test]
+fn storyboard_lock_is_its_own_approval() {
+    let p = approved();
+    let section = p.sections[0].id;
+    let mut b = board(section, 9);
+    b.approved = true;
+    assert!(board_err(&p, b.clone()).contains("own approval"));
+
+    let p = set_board(p, board(section, 0));
+    let lock = Action::ApproveStoryboard {
+        section_id: section,
+    };
+    assert!(err(&p, lock.clone()).contains("Add frames"));
+    b.approved = false;
+    let p = set_board(p, b);
+    assert_eq!(
+        p.storyboards.len(),
+        1,
+        "setting a section's board replaces it"
+    );
+    let p = step(p, lock);
+    assert!(p.storyboards[0].approved);
+
+    // Resubmitting the unchanged locked board keeps the lock; any edit, even a comment, unlocks it.
+    let same = p.storyboards[0].clone();
+    let p = set_board(p, same.clone());
+    assert!(p.storyboards[0].approved);
+    let mut edited = same;
+    edited.frames[0].comment = "Make her laugh here".into();
+    edited.approved = false;
+    let p = set_board(p, edited);
+    assert!(!p.storyboards[0].approved);
+    assert_eq!(p.storyboards[0].frames[0].comment, "Make her laugh here");
+}
+
+#[test]
+fn production_waits_for_every_section_board_once_storyboarding_starts() {
+    let p = approved();
+    let section = p.sections[0].id;
+    let p = set_board(p, board(section, 9));
+    assert!(!p.production_approved());
+    assert!(
+        approve_production(&p)
+            .unwrap_err()
+            .to_string()
+            .contains("storyboard")
+    );
+    let p = step(
+        p,
+        Action::ApproveStoryboard {
+            section_id: section,
+        },
+    );
+    assert!(approve_production(&p).is_ok());
+}

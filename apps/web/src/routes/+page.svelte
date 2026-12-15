@@ -24,13 +24,14 @@
   import LyricsAnalysis from "$lib/LyricsAnalysis.svelte";
   import { sectionLyrics, extractLyricReference } from "$lib/section-lyrics";
   import CastLocations from "$lib/CastLocations.svelte";
+  import Storyboards from "$lib/Storyboards.svelte";
   import { referenceUsers } from "$lib/references";
   import { time, videoPosition } from "$lib/timing";
   import { playbackIdentity } from "$lib/playback-identity";
   import "../app.css";
   import "../polish.css";
 
-  type View = "Story" | "References" | "Production" | "Review";
+  type View = "Story" | "References" | "Storyboard" | "Production" | "Review";
   let view = $state<View>("Story");
   const defaultOrigin =
     import.meta.env.VITE_API_ORIGIN || "http://127.0.0.1:5199";
@@ -516,14 +517,14 @@
         >{/if}
     </div>
     <nav aria-label="Studio views">
-      {#each ["Story", "References", "Production", "Review"] as item, i (item)}
+      {#each ["Story", "References", "Storyboard", "Production", "Review"] as item, i (item)}
         <button
           class:active={view === item}
           aria-current={view === item ? "page" : undefined}
           onclick={() => (view = item as View)}
           ><span class="nav-glyph" aria-hidden="true"
             ><Icon
-              name={(["story", "image", "production", "review"] as IconName[])[
+              name={(["story", "image", "board", "production", "review"] as IconName[])[
                 i
               ]}
             /></span
@@ -704,7 +705,9 @@
                   ? "The world of your song"
                   : view === "References"
                     ? "Find your visual language"
-                    : view === "Production"
+                    : view === "Storyboard"
+                      ? "See the film before it moves"
+                      : view === "Production"
                       ? "From intention to footage"
                       : "Make every moment count"}
               </h1>
@@ -713,7 +716,9 @@
                   ? "A living treatment, one scene at a time."
                   : view === "References"
                     ? "Give the story faces, places, and a point of view."
-                    : view === "Production"
+                    : view === "Storyboard"
+                      ? "Arrange, annotate and lock each section's board."
+                      : view === "Production"
                       ? "Approved inputs. Local generation. Visible progress."
                       : "Compare candidates before changing your active cut."}
               </p>
@@ -1058,6 +1063,14 @@
             <CastLocations
               {project}
               {urls}
+              disabled={!serverAvailable || connecting || busy || dirty}
+              act={action}
+            />
+          {:else if view === "Storyboard"}
+            <Storyboards
+              {project}
+              {urls}
+              images={imageAssets}
               disabled={!serverAvailable || connecting || busy || dirty}
               act={action}
             />

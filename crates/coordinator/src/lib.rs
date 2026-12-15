@@ -363,6 +363,9 @@ fn action_asset_ids(action: &Action) -> Vec<Uuid> {
         } => lyrics.aligned_asset_id.into_iter().collect(),
         Action::SetMaster { asset_id, .. } => vec![*asset_id],
         Action::AddReference { reference } => vec![reference.asset_id],
+        Action::SetStoryboard { storyboard } => {
+            storyboard.frames.iter().map(|f| f.asset_id).collect()
+        }
         Action::SetBreaks { breaks } => breaks.iter().filter_map(|b| b.asset_id).collect(),
         Action::SetShots { shots } | Action::CreateRevision { shots, .. } => {
             shots.iter().filter_map(|s| s.candidate_asset_id).collect()
@@ -405,6 +408,14 @@ fn validate_action_assets(
             let a = assets.get(&reference.asset_id).ok_or_else(missing)?;
             if !a.media_type.starts_with("image/") {
                 return Err(invalid("References must be uploaded images."));
+            }
+        }
+        Action::SetStoryboard { storyboard } => {
+            for f in &storyboard.frames {
+                let a = assets.get(&f.asset_id).ok_or_else(missing)?;
+                if !a.media_type.starts_with("image/") {
+                    return Err(invalid("Storyboard frames must be uploaded images."));
+                }
             }
         }
         Action::SetBreaks { breaks } => {

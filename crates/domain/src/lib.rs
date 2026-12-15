@@ -87,6 +87,29 @@ pub struct Location {
     pub plate_reference_ids: Vec<Uuid>,
     pub approved: bool,
 }
+/// One still of a storyboard, with the action it shows.
+#[derive(Clone, Debug, Serialize, Deserialize, ToSchema, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StoryboardFrame {
+    pub id: Uuid,
+    pub asset_id: Uuid,
+    /// The action the frame shows.
+    pub caption: String,
+    /// The owner's note on this frame.
+    #[serde(default)]
+    pub comment: String,
+}
+/// A board of stills for one story section, for the owner's check only: never sent to a model.
+/// Approval is the lock: an approved board keeps its frames until it is unlocked.
+#[derive(Clone, Debug, Serialize, Deserialize, ToSchema, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Storyboard {
+    pub section_id: Uuid,
+    /// Grid columns, 2 to 4; frames read left to right, top to bottom.
+    pub columns: u8,
+    pub frames: Vec<StoryboardFrame>,
+    pub approved: bool,
+}
 /// The Looks planned for one timed story section; empty means intentionally no Character.
 #[derive(Clone, Debug, Serialize, Deserialize, ToSchema, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -171,6 +194,8 @@ pub struct Project {
     pub look_assignments: Vec<LookAssignment>,
     #[serde(default)]
     pub locations: Vec<Location>,
+    #[serde(default)]
+    pub storyboards: Vec<Storyboard>,
     pub breaks: Vec<AudioBreak>,
     pub shots: Vec<Shot>,
     pub revisions: Vec<EditRevision>,
@@ -238,6 +263,14 @@ pub enum Action {
         #[serde(rename = "locationId")]
         location_id: Uuid,
     },
+    /// Replace one section's storyboard.
+    SetStoryboard {
+        storyboard: Storyboard,
+    },
+    ApproveStoryboard {
+        #[serde(rename = "sectionId")]
+        section_id: Uuid,
+    },
     SetBreaks {
         breaks: Vec<AudioBreak>,
     },
@@ -290,6 +323,7 @@ impl Project {
             characters: vec![],
             look_assignments: vec![],
             locations: vec![],
+            storyboards: vec![],
             breaks: vec![],
             shots: vec![],
             revisions: vec![],
@@ -317,6 +351,10 @@ impl Project {
         // Likewise for projects created before Locations were modeled.
         if !self.locations.is_empty() {
             content["locations"] = serde_json::json!(self.locations);
+        }
+        // Likewise for projects created before storyboards were modeled.
+        if !self.storyboards.is_empty() {
+            content["storyboards"] = serde_json::json!(self.storyboards);
         }
         format!("{:x}", Sha256::digest(content.to_string().as_bytes()))
     }
@@ -383,6 +421,7 @@ impl Project {
                 }
                 self.sections.clear();
                 self.look_assignments.clear();
+                self.storyboards.clear();
                 self.breaks.clear();
                 self.shots.clear();
             }
@@ -402,6 +441,8 @@ impl Project {
                 // Surviving sections keep their Looks; new sections need an explicit assignment.
                 self.look_assignments
                     .retain(|a| sections.iter().any(|s| s.id == a.section_id));
+                self.storyboards
+                    .retain(|b| sections.iter().any(|s| s.id == b.section_id));
                 self.sections = sections;
             }
             Action::AddReference { reference } => {
@@ -505,6 +546,59 @@ impl Project {
                 )?;
                 location.approved = true;
             }
+            Action::SetStoryboard { storyboard } => {
+                require(
+                    self.sections.iter().any(|s| s.id == storyboard.section_id),
+                    "Unknown section for this storyboard.",
+                )?;
+                require(
+                    (2..=4).contains(&storyboard.columns),
+                    "A storyboard layout has 2 to 4 columns.",
+                )?;
+                require(
+                    storyboard.frames.len() <= 16,
+                    "A storyboard holds at most 16 frames.",
+                )?;
+                require(
+                    storyboard
+                        .frames
+                        .iter()
+                        .all(|f| f.caption.len() <= 500 && f.comment.len() <= 2000),
+                    "A frame caption is at most 500 characters and a comment 2,000.",
+                )?;
+                require(
+                    storyboard
+                        .frames
+                        .iter()
+                        .map(|f| f.id)
+                        .collect::<HashSet<_>>()
+                        .len()
+                        == storyboard.frames.len(),
+                    "Duplicate storyboard frame ID.",
+                )?;
+                // Approval cannot be written directly: only an unchanged approved board keeps it.
+                require(
+                    !storyboard.approved || self.storyboards.iter().any(|old| *old == storyboard),
+                    "A new or changed storyboard needs its own approval.",
+                )?;
+                self.storyboards
+                    .retain(|b| b.section_id != storyboard.section_id);
+                self.storyboards.push(storyboard);
+            }
+            Action::ApproveStoryboard { section_id } => {
+                let board = self
+                    .storyboards
+                    .iter_mut()
+                    .find(|b| b.section_id == section_id)
+                    .ok_or_else(|| {
+                        DomainError::Invalid("No storyboard for this section.".into())
+                    })?;
+                require(
+                    !board.frames.is_empty(),
+                    "Add frames before locking the storyboard.",
+                )?;
+                board.approved = true;
+            }
             Action::SetBreaks { breaks } => {
                 validate_breaks(&breaks, self.duration_ms())?;
                 self.breaks = breaks;
@@ -537,6 +631,16 @@ impl Project {
                 require(
                     self.locations.iter().all(|l| l.approved),
                     "Every Location plate must be approved.",
+                )?;
+                // Once storyboarding starts, every section needs an approved board.
+                require(
+                    self.storyboards.is_empty()
+                        || self.sections.iter().all(|s| {
+                            self.storyboards
+                                .iter()
+                                .any(|b| b.section_id == s.id && b.approved)
+                        }),
+                    "Every section needs an approved storyboard.",
                 )?;
                 require(
                     local_attempts_per_shot == 3,
