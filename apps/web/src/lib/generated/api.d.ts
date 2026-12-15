@@ -211,6 +211,11 @@ export interface components {
             /** @enum {string} */
             type: "addReference";
         } | {
+            /** Format: uuid */
+            referenceId: string;
+            /** @enum {string} */
+            type: "removeReference";
+        } | {
             characters: components["schemas"]["Character"][];
             /** @enum {string} */
             type: "setCharacters";
@@ -223,6 +228,15 @@ export interface components {
             assignments: components["schemas"]["LookAssignment"][];
             /** @enum {string} */
             type: "setLookAssignments";
+        } | {
+            locations: components["schemas"]["Location"][];
+            /** @enum {string} */
+            type: "setLocations";
+        } | {
+            /** Format: uuid */
+            locationId: string;
+            /** @enum {string} */
+            type: "approveLocation";
         } | {
             breaks: components["schemas"]["AudioBreak"][];
             /** @enum {string} */
@@ -342,6 +356,19 @@ export interface components {
             values: number[];
         };
         /**
+         * @description A persistent place whose layout, materials and light stay stable wherever it appears.
+         *     Its Location plate is approved separately before any shot set there is generated.
+         */
+        Location: {
+            approved: boolean;
+            description: string;
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @description Location plate: project references anchoring this Location for generation. */
+            plateReferenceIds: string[];
+        };
+        /**
          * @description An appearance variant of a Character. Each hair/costume combination is its own Look,
          *     approved separately against its Character sheet before it can enter production.
          */
@@ -405,6 +432,7 @@ export interface components {
             createdAt: string;
             /** Format: uuid */
             id: string;
+            locations?: components["schemas"]["Location"][];
             lookAssignments?: components["schemas"]["LookAssignment"][];
             lyrics?: null | components["schemas"]["LyricsContext"];
             master?: null | components["schemas"]["Master"];

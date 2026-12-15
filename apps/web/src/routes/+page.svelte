@@ -23,6 +23,8 @@
   import ProcessingStack from "$lib/ProcessingStack.svelte";
   import LyricsAnalysis from "$lib/LyricsAnalysis.svelte";
   import { sectionLyrics, extractLyricReference } from "$lib/section-lyrics";
+  import CastLocations from "$lib/CastLocations.svelte";
+  import { referenceUsers } from "$lib/references";
   import { time, videoPosition } from "$lib/timing";
   import { playbackIdentity } from "$lib/playback-identity";
   import "../app.css";
@@ -63,6 +65,15 @@
   let audioBreaks = $state<AudioBreak[]>([]);
   let referenceAsset = $state("");
   let referenceName = $state("");
+  let confirmRemoveId = $state<string | null>(null);
+  let referenceUse = $derived(
+    Object.fromEntries(
+      (project?.references ?? []).map((r) => [
+        r.id,
+        project ? referenceUsers(r.id, project) : [],
+      ]),
+    ) as Record<string, string[]>,
+  );
   let referenceRole = $state<Reference["role"]>("inspiration");
   let referenceDescription = $state("");
   let videoMs = $state(0);
@@ -434,6 +445,13 @@
       referenceDescription = "";
       referenceAsset = "";
     }
+  }
+  async function removeReference(id: string) {
+    await action(
+      { type: "removeReference", referenceId: id },
+      "Reference removed.",
+    );
+    confirmRemoveId = null;
   }
   function addBreak() {
     audioBreaks = [
@@ -957,6 +975,28 @@
                     >
                     <h2>{reference.name}</h2>
                     <p>{reference.description}</p>
+                    <div class="reference-actions">
+                      {#if referenceUse[reference.id]?.length}<p class="reference-used">
+                          Used by {referenceUse[reference.id].join(", ")}. Take it off there to
+                          remove it.
+                        </p>{:else if confirmRemoveId === reference.id}<button
+                          class="danger"
+                          disabled={busy}
+                          onclick={() => removeReference(reference.id)}
+                          >Confirm remove</button
+                        ><button
+                          class="quiet"
+                          disabled={busy}
+                          onclick={() => (confirmRemoveId = null)}
+                          >Cancel</button
+                        >{:else}<button
+                          class="quiet"
+                          disabled={busy}
+                          aria-label={`Remove reference ${reference.name}`}
+                          onclick={() => (confirmRemoveId = reference.id)}
+                          ><Icon name="close" size={16} /> Remove</button
+                        >{/if}
+                    </div>
                   </div>
                 </article>{:else}<div class="empty-inline spacious">
                   <span aria-hidden="true"><Icon name="image" /></span>
@@ -1015,6 +1055,12 @@
                   Save your story edits before adding a reference.
                 </p>{/if}
             </form>
+            <CastLocations
+              {project}
+              {urls}
+              disabled={!serverAvailable || connecting || busy || dirty}
+              act={action}
+            />
           {:else if view === "Production"}
             <article class="panel approval-panel">
               <div class="section-heading">

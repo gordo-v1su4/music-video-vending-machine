@@ -75,6 +75,18 @@ pub struct Look {
     pub sheet_reference_ids: Vec<Uuid>,
     pub approved: bool,
 }
+/// A persistent place whose layout, materials and light stay stable wherever it appears.
+/// Its Location plate is approved separately before any shot set there is generated.
+#[derive(Clone, Debug, Serialize, Deserialize, ToSchema, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Location {
+    pub id: Uuid,
+    pub name: String,
+    pub description: String,
+    /// Location plate: project references anchoring this Location for generation.
+    pub plate_reference_ids: Vec<Uuid>,
+    pub approved: bool,
+}
 /// The Looks planned for one timed story section; empty means intentionally no Character.
 #[derive(Clone, Debug, Serialize, Deserialize, ToSchema, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -157,6 +169,8 @@ pub struct Project {
     pub characters: Vec<Character>,
     #[serde(default)]
     pub look_assignments: Vec<LookAssignment>,
+    #[serde(default)]
+    pub locations: Vec<Location>,
     pub breaks: Vec<AudioBreak>,
     pub shots: Vec<Shot>,
     pub revisions: Vec<EditRevision>,
@@ -202,6 +216,11 @@ pub enum Action {
     AddReference {
         reference: Reference,
     },
+    /// Drop a reference no Character sheet or Location plate still lists.
+    RemoveReference {
+        #[serde(rename = "referenceId")]
+        reference_id: Uuid,
+    },
     SetCharacters {
         characters: Vec<Character>,
     },
@@ -211,6 +230,13 @@ pub enum Action {
     },
     SetLookAssignments {
         assignments: Vec<LookAssignment>,
+    },
+    SetLocations {
+        locations: Vec<Location>,
+    },
+    ApproveLocation {
+        #[serde(rename = "locationId")]
+        location_id: Uuid,
     },
     SetBreaks {
         breaks: Vec<AudioBreak>,
@@ -263,6 +289,7 @@ impl Project {
             references: vec![],
             characters: vec![],
             look_assignments: vec![],
+            locations: vec![],
             breaks: vec![],
             shots: vec![],
             revisions: vec![],
@@ -286,6 +313,10 @@ impl Project {
         if !self.characters.is_empty() || !self.look_assignments.is_empty() {
             content["characters"] = serde_json::json!(self.characters);
             content["lookAssignments"] = serde_json::json!(self.look_assignments);
+        }
+        // Likewise for projects created before Locations were modeled.
+        if !self.locations.is_empty() {
+            content["locations"] = serde_json::json!(self.locations);
         }
         format!("{:x}", Sha256::digest(content.to_string().as_bytes()))
     }
@@ -390,6 +421,35 @@ impl Project {
                 )?;
                 self.references.push(reference);
             }
+            Action::RemoveReference { reference_id } => {
+                require(
+                    self.references.iter().any(|r| r.id == reference_id),
+                    "Unknown reference.",
+                )?;
+                let mut users: Vec<String> = self
+                    .characters
+                    .iter()
+                    .flat_map(|c| {
+                        c.looks
+                            .iter()
+                            .filter(|l| l.sheet_reference_ids.contains(&reference_id))
+                            .map(move |l| format!("{}'s {} sheet", c.name, l.name))
+                    })
+                    .collect();
+                users.extend(
+                    self.locations
+                        .iter()
+                        .filter(|l| l.plate_reference_ids.contains(&reference_id))
+                        .map(|l| format!("the {} plate", l.name)),
+                );
+                if !users.is_empty() {
+                    return Err(DomainError::Invalid(format!(
+                        "This reference is used by {}. Take it off there first.",
+                        users.join(", ")
+                    )));
+                }
+                self.references.retain(|r| r.id != reference_id);
+            }
             Action::SetCharacters { characters } => {
                 self.validate_characters(&characters)?;
                 self.characters = characters;
@@ -420,6 +480,31 @@ impl Project {
                 self.validate_look_assignments(&assignments)?;
                 self.look_assignments = assignments;
             }
+            Action::SetLocations { locations } => {
+                self.validate_locations(&locations)?;
+                self.locations = locations;
+            }
+            Action::ApproveLocation { location_id } => {
+                let references = &self.references;
+                let location = self
+                    .locations
+                    .iter_mut()
+                    .find(|l| l.id == location_id)
+                    .ok_or_else(|| DomainError::Invalid("Unknown Location.".into()))?;
+                require(
+                    !location.description.trim().is_empty(),
+                    "Describe the Location's layout, materials and light before approval.",
+                )?;
+                require(
+                    location.plate_reference_ids.iter().any(|id| {
+                        references
+                            .iter()
+                            .any(|r| r.id == *id && r.role == ReferenceRole::Exact)
+                    }),
+                    "A Location plate needs at least one exact-match reference.",
+                )?;
+                location.approved = true;
+            }
             Action::SetBreaks { breaks } => {
                 validate_breaks(&breaks, self.duration_ms())?;
                 self.breaks = breaks;
@@ -449,6 +534,10 @@ impl Project {
                     "Sections contain a gap.",
                 )?;
                 self.validate_look_plan()?;
+                require(
+                    self.locations.iter().all(|l| l.approved),
+                    "Every Location plate must be approved.",
+                )?;
                 require(
                     local_attempts_per_shot == 3,
                     "The local allowance is one attempt plus two replacements.",
@@ -626,6 +715,32 @@ impl Project {
                     .iter()
                     .all(|nc| nc.id == c.id || nc.looks.iter().all(|l| l.id != look.id)),
                 "A Look cannot move to a different Character.",
+            )?;
+        }
+        Ok(())
+    }
+    fn validate_locations(&self, locations: &[Location]) -> Result<()> {
+        require(locations.len() <= 50, "At most 50 Locations are supported.")?;
+        let mut ids = HashSet::new();
+        for l in locations {
+            require(ids.insert(l.id), "Duplicate Location ID.")?;
+            require(
+                !l.name.trim().is_empty() && l.name.len() <= 160 && l.description.len() <= 10_000,
+                "Invalid Location text.",
+            )?;
+            require(
+                l.plate_reference_ids.len() <= 20
+                    && l.plate_reference_ids.iter().collect::<HashSet<_>>().len()
+                        == l.plate_reference_ids.len()
+                    && l.plate_reference_ids
+                        .iter()
+                        .all(|id| self.references.iter().any(|r| r.id == *id)),
+                "A Location plate must list up to 20 distinct project references.",
+            )?;
+            // Approval cannot be written directly: only an unchanged approved Location keeps it.
+            require(
+                !l.approved || self.locations.iter().any(|old| old == l),
+                "A new or changed Location needs its own approval.",
             )?;
         }
         Ok(())

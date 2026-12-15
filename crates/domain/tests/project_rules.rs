@@ -626,3 +626,195 @@ fn looks_stay_with_their_character_and_sections_drop_stale_assignments() {
     );
     assert!(p.look_assignments.is_empty());
 }
+
+fn place(plate: Uuid) -> Location {
+    Location {
+        id: Uuid::new_v4(),
+        name: "Drowned pool".into(),
+        description: "Flooded tiled bathhouse under cold light".into(),
+        plate_reference_ids: vec![plate],
+        approved: false,
+    }
+}
+
+#[test]
+fn legacy_projects_without_locations_keep_their_approval() {
+    let mut legacy = serde_json::to_value(approved()).unwrap();
+    legacy.as_object_mut().unwrap().remove("locations");
+    let restored: Project = serde_json::from_value(legacy).unwrap();
+    assert!(restored.production_approved());
+    assert!(restored.locations.is_empty());
+}
+
+#[test]
+fn locations_need_exact_plate_and_separate_approval() {
+    let (p, inspiration) = reference(approved(), ReferenceRole::Inspiration);
+    let (p, exact) = reference(p, ReferenceRole::Exact);
+    let mut pool = place(inspiration);
+    pool.approved = true;
+    assert!(
+        err(
+            &p,
+            Action::SetLocations {
+                locations: vec![pool.clone()]
+            }
+        )
+        .contains("own approval")
+    );
+    pool.approved = false;
+    let p = step(
+        p,
+        Action::SetLocations {
+            locations: vec![pool.clone()],
+        },
+    );
+    assert!(
+        err(
+            &p,
+            Action::ApproveLocation {
+                location_id: pool.id
+            }
+        )
+        .contains("exact-match")
+    );
+
+    pool.plate_reference_ids = vec![exact];
+    let p = step(
+        p,
+        Action::SetLocations {
+            locations: vec![pool.clone()],
+        },
+    );
+    let p = step(
+        p,
+        Action::ApproveLocation {
+            location_id: pool.id,
+        },
+    );
+    assert!(p.locations[0].approved);
+
+    // Resubmitting the unchanged approved Location keeps approval; changing it needs a new one.
+    let locations = p.locations.clone();
+    let p = step(p, Action::SetLocations { locations });
+    assert!(p.locations[0].approved);
+    let mut changed = p.locations[0].clone();
+    changed.description = "Drained pool at dawn".into();
+    assert!(
+        err(
+            &p,
+            Action::SetLocations {
+                locations: vec![changed]
+            }
+        )
+        .contains("own approval")
+    );
+}
+
+#[test]
+fn unapproved_location_blocks_and_changes_invalidate_production_approval() {
+    let (p, exact) = reference(approved(), ReferenceRole::Exact);
+    let pool = place(exact);
+    let p = step(
+        p,
+        Action::SetLocations {
+            locations: vec![pool.clone()],
+        },
+    );
+    assert!(!p.production_approved());
+    assert!(
+        approve_production(&p)
+            .unwrap_err()
+            .to_string()
+            .contains("Location plate")
+    );
+    let p = step(
+        p,
+        Action::ApproveLocation {
+            location_id: pool.id,
+        },
+    );
+    let p = approve_production(&p).unwrap();
+    assert!(p.production_approved());
+    let p = step(p, Action::SetLocations { locations: vec![] });
+    assert!(!p.production_approved());
+}
+
+#[test]
+fn location_plate_must_use_known_distinct_references() {
+    let (p, exact) = reference(approved(), ReferenceRole::Exact);
+    let mut bad = place(Uuid::new_v4());
+    assert!(
+        err(
+            &p,
+            Action::SetLocations {
+                locations: vec![bad.clone()]
+            }
+        )
+        .contains("distinct project references")
+    );
+    bad.plate_reference_ids = vec![exact, exact];
+    assert!(
+        err(
+            &p,
+            Action::SetLocations {
+                locations: vec![bad]
+            }
+        )
+        .contains("distinct project references")
+    );
+    assert!(
+        err(
+            &p,
+            Action::ApproveLocation {
+                location_id: Uuid::new_v4()
+            }
+        )
+        .contains("Unknown Location")
+    );
+}
+
+#[test]
+fn unused_reference_can_be_removed() {
+    let (p, old) = reference(approved(), ReferenceRole::Exact);
+    let (p, kept) = reference(p, ReferenceRole::Inspiration);
+    let p = step(p, Action::RemoveReference { reference_id: old });
+    assert_eq!(p.references.len(), 1);
+    assert_eq!(p.references[0].id, kept);
+    // References are part of what production approval covers.
+    assert!(!p.production_approved());
+    assert!(err(&p, Action::RemoveReference { reference_id: old }).contains("Unknown reference"));
+}
+
+#[test]
+fn reference_in_use_cannot_be_removed() {
+    let (p, sheet) = reference(approved(), ReferenceRole::Exact);
+    let p = step(
+        p,
+        Action::SetCharacters {
+            characters: vec![traveller(vec![look(sheet, "Grey coat")])],
+        },
+    );
+    let message = err(
+        &p,
+        Action::RemoveReference {
+            reference_id: sheet,
+        },
+    );
+    assert!(message.contains("Traveller"), "{message}");
+    assert!(message.contains("Grey coat"), "{message}");
+
+    let (p, plate) = reference(p, ReferenceRole::Exact);
+    let p = step(
+        p,
+        Action::SetLocations {
+            locations: vec![place(plate)],
+        },
+    );
+    let message = err(
+        &p,
+        Action::RemoveReference {
+            reference_id: plate,
+        },
+    );
+    assert!(message.contains("Drowned pool"), "{message}");
+}
