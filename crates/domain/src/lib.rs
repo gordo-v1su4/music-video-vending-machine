@@ -206,6 +206,12 @@ pub struct Project {
     pub treatment: String,
     #[serde(default)]
     pub lyrics: Option<LyricsContext>,
+    /// Corrections to transcribed lyric lines. Not part of the approval fingerprint: fixing a word is not a story change.
+    #[serde(default)]
+    pub lyric_edits: Vec<LyricEdit>,
+    /// Automatic transcript cues (summary, topics, intent, sentiment) the owner crossed out as wrong; they are not used.
+    #[serde(default)]
+    pub crossed_cues: Vec<CrossedCue>,
     pub sections: Vec<Section>,
     pub references: Vec<Reference>,
     #[serde(default)]
@@ -229,6 +235,33 @@ pub struct Project {
     pub production_approval: Option<Approval>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+}
+
+/// One of the automatic cues a transcript comes with.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, ToSchema, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum TranscriptCue {
+    Summary,
+    Topics,
+    Intent,
+    Sentiment,
+}
+
+/// A transcript cue the owner crossed out for one audio file.
+#[derive(Clone, Debug, Serialize, Deserialize, ToSchema, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CrossedCue {
+    pub asset_id: Uuid,
+    pub cue: TranscriptCue,
+}
+
+/// The owner's fix for one misheard line of a transcript: the line that starts at `start_ms` in that audio.
+#[derive(Clone, Debug, Serialize, Deserialize, ToSchema, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LyricEdit {
+    pub asset_id: Uuid,
+    pub start_ms: u64,
+    pub text: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
@@ -256,6 +289,21 @@ pub enum Action {
     },
     SetLyrics {
         lyrics: Option<LyricsContext>,
+    },
+    /// Mark one of an audio file's automatic transcript cues as wrong (or take that back).
+    CrossOutCue {
+        #[serde(rename = "assetId")]
+        asset_id: Uuid,
+        cue: TranscriptCue,
+        crossed: bool,
+    },
+    /// Fix one transcribed lyric line; empty text goes back to what was heard.
+    SetLyricLine {
+        #[serde(rename = "assetId")]
+        asset_id: Uuid,
+        #[serde(rename = "startMs")]
+        start_ms: u64,
+        text: String,
     },
     SetMaster {
         #[serde(rename = "assetId")]
@@ -356,6 +404,8 @@ impl Project {
             revision: 0,
             master: None,
             logline: String::new(),
+            lyric_edits: Vec::new(),
+            crossed_cues: Vec::new(),
             treatment: String::new(),
             lyrics: None,
             sections: vec![],
@@ -408,6 +458,13 @@ impl Project {
         }
         format!("{:x}", Sha256::digest(content.to_string().as_bytes()))
     }
+    /// Whether the owner crossed out this cue of this audio file's transcript.
+    pub fn is_crossed(&self, asset_id: Uuid, cue: TranscriptCue) -> bool {
+        self.crossed_cues
+            .iter()
+            .any(|c| c.asset_id == asset_id && c.cue == cue)
+    }
+
     pub fn production_approved(&self) -> bool {
         self.production_approval
             .as_ref()
@@ -432,6 +489,41 @@ impl Project {
     }
     fn apply_inner(&mut self, action: Action) -> Result<()> {
         match action {
+            Action::CrossOutCue {
+                asset_id,
+                cue,
+                crossed,
+            } => {
+                self.crossed_cues
+                    .retain(|c| !(c.asset_id == asset_id && c.cue == cue));
+                if crossed {
+                    self.crossed_cues.push(CrossedCue { asset_id, cue });
+                }
+            }
+            Action::SetLyricLine {
+                asset_id,
+                start_ms,
+                text,
+            } => {
+                let text = text.trim().to_string();
+                require(
+                    text.chars().count() <= 500,
+                    "A lyric line can be at most 500 characters.",
+                )?;
+                self.lyric_edits
+                    .retain(|e| !(e.asset_id == asset_id && e.start_ms == start_ms));
+                if !text.is_empty() {
+                    require(
+                        self.lyric_edits.len() < 2_000,
+                        "Too many lyric fixes on this project.",
+                    )?;
+                    self.lyric_edits.push(LyricEdit {
+                        asset_id,
+                        start_ms,
+                        text,
+                    });
+                }
+            }
             Action::SetLyrics { lyrics } => {
                 if let Some(value) = &lyrics {
                     require(

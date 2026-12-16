@@ -21,7 +21,7 @@
   import SongAnalysis from "$lib/SongAnalysis.svelte";
   import ProcessingStack from "$lib/ProcessingStack.svelte";
   import LyricsAnalysis from "$lib/LyricsAnalysis.svelte";
-  import { sectionLyrics, extractLyricReference } from "$lib/section-lyrics";
+  import { sectionLyrics, applyLyricEdits, extractLyricReference } from "$lib/section-lyrics";
   import CastLocations from "$lib/CastLocations.svelte";
   import ReferenceLibrary from "$lib/ReferenceLibrary.svelte";
   import SectionImpactMap from "$lib/SectionImpactMap.svelte";
@@ -110,9 +110,11 @@
     project?.revisions.filter((r) => r.status === "candidate").length ?? 0,
   );
   const lyricAsset = $derived(songAssets.find(a => a.id === vocalSourceId) ?? masterAsset);
+  // The owner's fixes to misheard lines, for the audio the transcript came from.
+  const lyricFixes = $derived((project?.lyricEdits ?? []).filter((e) => e.assetId === transcriptSource));
   const alignedTranscript = $derived(transcriptSource === lyricAsset?.id &&
     (transcriptSource === masterAsset?.id || lyrics?.alignedAssetId === transcriptSource) &&
-    transcript?.durationMs === project?.master?.durationMs ? transcript : null);
+    transcript?.durationMs === project?.master?.durationMs ? applyLyricEdits(transcript, lyricFixes) : null);
   const dirty = $derived(
     !!project &&
       (treatment !== project.treatment ||
@@ -853,6 +855,10 @@
                     <p class="small-note">Confirm alignment to place words on the cards. Matching duration alone does not prove synchronization.</p>
                   {/if}
                   {#if lyricAsset}{#key lyricAsset.id}<LyricsAnalysis client={api} projectId={project.id} asset={lyricAsset} available={serverAvailable && !connecting}
+                    edits={(project.lyricEdits ?? []).filter((e) => e.assetId === lyricAsset.id)}
+                    crossed={(project.crossedCues ?? []).filter((c) => c.assetId === lyricAsset.id).map((c) => c.cue)}
+                    onEditLine={(startMs, text) => autosaveAction({ type: "setLyricLine", assetId: lyricAsset.id, startMs, text })}
+                    onCrossOut={(cue, crossed) => autosaveAction({ type: "crossOutCue", assetId: lyricAsset.id, cue, crossed })}
                     onResult={(result) => { transcriptSource = lyricAsset.id; transcript = result; }}
                     onError={(e) => { if (e instanceof ApiError && e.status === 401) report(e); }} />{/key}{/if}
                 {/key}

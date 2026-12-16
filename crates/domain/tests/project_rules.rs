@@ -1182,3 +1182,104 @@ fn logline_is_saved_short_and_part_of_the_approved_story() {
         "Keep the logline to one sentence (200 characters)."
     );
 }
+
+#[test]
+fn lyric_fixes_are_saved_per_line_and_never_touch_approval() {
+    let p = approved();
+    let vocal = Uuid::new_v4();
+    let fixed = step(
+        p.clone(),
+        Action::SetLyricLine {
+            asset_id: vocal,
+            start_ms: 77_700,
+            text: "The walls close in, they won't cave in.".into(),
+        },
+    );
+    assert_eq!(fixed.lyric_edits.len(), 1);
+    assert_eq!(
+        fixed.lyric_edits[0].text,
+        "The walls close in, they won't cave in."
+    );
+    assert!(
+        fixed.production_approved(),
+        "fixing a misheard word is not a story change"
+    );
+
+    let again = step(
+        fixed,
+        Action::SetLyricLine {
+            asset_id: vocal,
+            start_ms: 77_700,
+            text: "The walls close in.".into(),
+        },
+    );
+    assert_eq!(again.lyric_edits.len(), 1, "a line has one fix, the latest");
+    let cleared = step(
+        again,
+        Action::SetLyricLine {
+            asset_id: vocal,
+            start_ms: 77_700,
+            text: "  ".into(),
+        },
+    );
+    assert!(
+        cleared.lyric_edits.is_empty(),
+        "an empty fix goes back to what was heard"
+    );
+
+    assert_eq!(
+        err(
+            &p,
+            Action::SetLyricLine {
+                asset_id: vocal,
+                start_ms: 0,
+                text: "x".repeat(501)
+            }
+        ),
+        "A lyric line can be at most 500 characters."
+    );
+
+    let mut legacy = serde_json::to_value(&p).unwrap();
+    legacy.as_object_mut().unwrap().remove("lyricEdits");
+    let restored: Project = serde_json::from_value(legacy).unwrap();
+    assert!(restored.lyric_edits.is_empty() && restored.production_approved());
+}
+
+#[test]
+fn each_transcript_cue_is_crossed_out_on_its_own() {
+    let p = approved();
+    let vocal = Uuid::new_v4();
+    let cross = |p: Project, cue: TranscriptCue, crossed: bool| {
+        step(
+            p,
+            Action::CrossOutCue {
+                asset_id: vocal,
+                cue,
+                crossed,
+            },
+        )
+    };
+    let p = cross(p, TranscriptCue::Summary, true);
+    let p = cross(p, TranscriptCue::Summary, true);
+    let p = cross(p, TranscriptCue::Topics, true);
+    assert_eq!(p.crossed_cues.len(), 2, "crossing twice keeps one mark");
+    assert!(
+        p.is_crossed(vocal, TranscriptCue::Summary) && p.is_crossed(vocal, TranscriptCue::Topics)
+    );
+    assert!(
+        !p.is_crossed(vocal, TranscriptCue::Intent)
+            && !p.is_crossed(vocal, TranscriptCue::Sentiment)
+    );
+    assert!(
+        !p.is_crossed(Uuid::new_v4(), TranscriptCue::Summary),
+        "marks belong to one audio file"
+    );
+    let p = cross(p, TranscriptCue::Topics, false);
+    assert!(
+        p.is_crossed(vocal, TranscriptCue::Summary) && !p.is_crossed(vocal, TranscriptCue::Topics)
+    );
+    assert!(
+        p.production_approved(),
+        "crossing out a cue is not a story change"
+    );
+}
