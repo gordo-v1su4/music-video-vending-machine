@@ -189,6 +189,10 @@ export interface components {
             /** @enum {string} */
             type: "setTreatment";
         } | {
+            text: string;
+            /** @enum {string} */
+            type: "setLogline";
+        } | {
             lyrics?: null | components["schemas"]["LyricsContext"];
             /** @enum {string} */
             type: "setLyrics";
@@ -472,6 +476,8 @@ export interface components {
             /** Format: uuid */
             id: string;
             locations?: components["schemas"]["Location"][];
+            /** @description One or two sentences that sum up the film; shown above the treatment. */
+            logline?: string;
             lookAssignments?: components["schemas"]["LookAssignment"][];
             lyrics?: null | components["schemas"]["LyricsContext"];
             master?: null | components["schemas"]["Master"];

@@ -1148,3 +1148,37 @@ fn section_change_that_deletes_a_locked_storyboard_is_refused() {
     assert_eq!(dropped.storyboards.len(), 1);
     assert_eq!(dropped.storyboards[0].section_id, dropped.sections[0].id);
 }
+
+#[test]
+fn logline_is_saved_short_and_part_of_the_approved_story() {
+    let p = approved();
+    assert!(p.logline.is_empty());
+    let mut legacy = serde_json::to_value(&p).unwrap();
+    legacy.as_object_mut().unwrap().remove("logline");
+    let restored: Project = serde_json::from_value(legacy).unwrap();
+    assert!(
+        restored.production_approved(),
+        "old projects keep their approval"
+    );
+
+    let written = step(
+        p.clone(),
+        Action::SetLogline {
+            text: "Two lovers run from both houses.".into(),
+        },
+    );
+    assert_eq!(written.logline, "Two lovers run from both houses.");
+    assert!(
+        !written.production_approved(),
+        "a new logline changes the story, so production approval is cleared like a treatment edit"
+    );
+    assert_eq!(
+        err(
+            &p,
+            Action::SetLogline {
+                text: "x".repeat(301)
+            }
+        ),
+        "Keep the logline to one or two sentences (300 characters)."
+    );
+}

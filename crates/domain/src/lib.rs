@@ -200,6 +200,9 @@ pub struct Project {
     pub name: String,
     pub revision: u64,
     pub master: Option<Master>,
+    /// One or two sentences that sum up the film; shown above the treatment.
+    #[serde(default)]
+    pub logline: String,
     pub treatment: String,
     #[serde(default)]
     pub lyrics: Option<LyricsContext>,
@@ -246,6 +249,9 @@ pub struct LyricsContext {
 )]
 pub enum Action {
     SetTreatment {
+        text: String,
+    },
+    SetLogline {
         text: String,
     },
     SetLyrics {
@@ -349,6 +355,7 @@ impl Project {
             name: name.trim().into(),
             revision: 0,
             master: None,
+            logline: String::new(),
             treatment: String::new(),
             lyrics: None,
             sections: vec![],
@@ -374,6 +381,10 @@ impl Project {
     pub fn approval_fingerprint(&self) -> String {
         let mut content = serde_json::json!({"master":self.master,"treatment":self.treatment,
             "sections":self.sections,"references":self.references,"breaks":self.breaks,"route":"local"});
+        // An empty logline leaves older approvals as they were.
+        if !self.logline.is_empty() {
+            content["logline"] = serde_json::json!(self.logline);
+        }
         // Preserve existing approvals for projects created before lyric context existed.
         if let Some(lyrics) = &self.lyrics {
             content["lyrics"] = serde_json::json!(lyrics);
@@ -433,6 +444,13 @@ impl Project {
                     )?;
                 }
                 self.lyrics = lyrics;
+            }
+            Action::SetLogline { text } => {
+                require(
+                    text.chars().count() <= 300,
+                    "Keep the logline to one or two sentences (300 characters).",
+                )?;
+                self.logline = text;
             }
             Action::SetTreatment { text } => {
                 require(text.len() <= 100_000, "Treatment is too long.")?;

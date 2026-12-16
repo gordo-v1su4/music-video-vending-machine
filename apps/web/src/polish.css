@@ -462,3 +462,20 @@ nav button.active .nav-glyph { color: var(--accent-strong); }
   color: #fecaca;
   font-size: 13px;
 }
+
+/* Story: logline on top, treatment folds away */
+.story-canvas .logline-paper { padding: 16px 24px 12px; margin-bottom: 12px; }
+.logline-label { font-size: 13px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-2, #d4d4d8); }
+.treatment-paper textarea.logline { min-height: 0; padding: 8px 0 4px; font-size: 17px; line-height: 1.5; font-weight: 500; resize: none; }
+.treatment-drawer { padding-top: 14px; padding-bottom: 14px; }
+.treatment-drawer > summary { list-style: none; cursor: pointer; min-height: 32px; border-radius: 6px; }
+.treatment-drawer > summary::-webkit-details-marker { display: none; }
+.treatment-drawer > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.treatment-drawer > summary h2 { flex: none; }
+.treatment-drawer > summary .subtle { margin-left: auto; flex: none; }
+.treatment-peek { min-width: 0; flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; color: var(--text-3, #a1a1aa); }
+.treatment-peek + .subtle { margin-left: 0; }
+.treatment-drawer .chev { flex: none; width: 8px; height: 8px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg) translateY(-2px); transition: transform 160ms var(--ease, ease); color: var(--text-3, #a1a1aa); }
+.treatment-drawer[open] .chev { transform: rotate(-135deg) translateY(-2px); }
+.treatment-drawer[open] > summary { margin-bottom: 2px; }
+@media (prefers-reduced-motion: reduce) { .treatment-drawer .chev { transition: none; } }

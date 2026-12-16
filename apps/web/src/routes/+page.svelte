@@ -63,6 +63,8 @@
   let sessionError = $state("");
   let notice = $state("");
   let treatment = $state("");
+  let logline = $state("");
+  let treatmentOpen = $state(false);
   let lyrics = $state<Project['lyrics']>(null);
   let sections = $state<Section[]>([]);
   let audioBreaks = $state<AudioBreak[]>([]);
@@ -114,6 +116,7 @@
   const dirty = $derived(
     !!project &&
       (treatment !== project.treatment ||
+        logline !== (project.logline ?? "") ||
         JSON.stringify(lyrics ?? null) !== JSON.stringify(project.lyrics ?? null) ||
         JSON.stringify(sections) !== JSON.stringify(project.sections) ||
         JSON.stringify(audioBreaks) !== JSON.stringify(project.breaks)),
@@ -273,6 +276,8 @@
   function adopt(saved: Project) {
     replaceProject(saved);
     treatment = saved.treatment;
+    logline = saved.logline ?? "";
+    treatmentOpen = !saved.treatment.trim();
     lyrics = saved.lyrics ? { ...saved.lyrics } : null;
     sections = saved.sections.map((s) => ({ ...s }));
     audioBreaks = saved.breaks.map((b) => ({ ...b }));
@@ -366,6 +371,7 @@
   function rebaseStory(before: Project, saved: Project) {
     replaceProject(saved);
     treatment = rebase(treatment, before.treatment, saved.treatment);
+    logline = rebase(logline, before.logline ?? "", saved.logline ?? "");
     lyrics = rebase(lyrics ?? null, before.lyrics ?? null, saved.lyrics ?? null);
     sections = rebase(sections, before.sections, saved.sections).map((s) => ({ ...s }));
     audioBreaks = rebase(audioBreaks, before.breaks, saved.breaks).map((b) => ({ ...b }));
@@ -382,9 +388,10 @@
     await quietly(async () => {
       if (!project) return;
       // Sequential revision-aware saves; each one keeps drafts typed in the meantime.
-      const draft = { treatment, lyrics: lyrics ?? null, sections: $state.snapshot(sections), breaks: $state.snapshot(audioBreaks) };
+      const draft = { logline, treatment, lyrics: lyrics ?? null, sections: $state.snapshot(sections), breaks: $state.snapshot(audioBreaks) };
       const steps: ProjectAction[] = [];
       if (JSON.stringify(draft.lyrics) !== JSON.stringify(project.lyrics ?? null)) steps.push({ type: "setLyrics", lyrics: draft.lyrics });
+      if (draft.logline !== (project.logline ?? "")) steps.push({ type: "setLogline", text: draft.logline });
       if (draft.treatment !== project.treatment) steps.push({ type: "setTreatment", text: draft.treatment });
       if (JSON.stringify(draft.sections) !== JSON.stringify(project.sections)) steps.push({ type: "setSections", sections: draft.sections });
       if (JSON.stringify(draft.breaks) !== JSON.stringify(project.breaks)) steps.push({ type: "setBreaks", breaks: draft.breaks });
@@ -394,7 +401,7 @@
       }
     });
   }
-  const storyKey = $derived(JSON.stringify([treatment, lyrics ?? null, sections, audioBreaks]));
+  const storyKey = $derived(JSON.stringify([logline, treatment, lyrics ?? null, sections, audioBreaks]));
   let storySave = $state<{ status: AutosaveStatus; message: string }>({ status: "saved", message: "" });
   const storyAutosave = new Autosave(() => saveStory(), { onchange: (s) => (storySave = s) });
   // What the drafted sections would do downstream; a change that deletes work waits for the owner.
@@ -774,18 +781,29 @@
           {/if}
           {#if view === "Story"}
             <div class="story-canvas">
-              <article class="treatment-paper">
+              <article class="treatment-paper logline-paper">
                 <div class="paper-heading">
+                  <label class="logline-label" for="logline">Logline</label>
+                  <span class="subtle">{logline.length} / 300</span>
+                </div>
+                <textarea
+                  id="logline"
+                  class="logline"
+                  bind:value={logline}
+                  maxlength="300"
+                  rows="2"
+                  placeholder="The film in one or two sentences: who, what they want, what stands in the way."></textarea>
+              </article>
+              <details class="treatment-paper treatment-drawer" bind:open={treatmentOpen}>
+                <summary class="paper-heading">
                   <span class="paper-icon" aria-hidden="true"
                     ><Icon name="story" /></span
                   >
                   <h2>Treatment</h2>
-                  <span class="subtle"
-                    >{dirty
-                      ? "Unsaved changes"
-                      : "Saved with your project"}</span
-                  >
-                </div>
+                  {#if !treatmentOpen && treatment.trim()}<span class="treatment-peek">{treatment.trim()}</span>{/if}
+                  <span class="subtle">{treatment.trim().split(/\s+/).filter(Boolean).length} words</span>
+                  <span class="chev" aria-hidden="true"></span>
+                </summary>
                 <label class="sr-only" for="treatment">Story treatment</label
                 ><textarea
                   id="treatment"
@@ -798,7 +816,7 @@
                     >{treatment.trim().split(/\s+/).filter(Boolean).length} words</span
                   >
                 </div>
-              </article>
+              </details>
               {#if masterAsset}
                 {#key `${project.id}:${masterAsset.id}`}
                   <SongAnalysis client={api} projectId={project.id} asset={masterAsset} source={urls[masterAsset.id]} lyrics={alignedTranscript?.chunks ?? []} available={serverAvailable && !connecting} locked={dirty || busy || sectionLocked} hasSections={sections.length > 0}
