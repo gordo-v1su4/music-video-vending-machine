@@ -764,9 +764,10 @@ main {
 }
 .breaks {
   background: #18181b;
-  border-top: 1px solid #27272a;
+  border: 1px solid #27272a;
+  border-radius: 8px;
   margin-top: 23px;
-  padding: 16px 2px;
+  padding: 16px 18px;
 }
 .breaks summary {
   cursor: pointer;
@@ -829,6 +830,36 @@ main {
 }
 .inspector-body {
   margin-top: 14px;
+}
+/* Left sidebar collapse: an icon rail, mirroring the right panel. */
+.sidebar { position: sticky; }
+.sidebar-toggle {
+  position: absolute;
+  top: 10px;
+  right: 8px;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  color: #a1a1aa;
+  z-index: 1;
+}
+.sidebar-toggle:hover { background: #202023; color: #f4f4f5; }
+.sidebar-toggle svg { transform: rotate(180deg); transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1); }
+.studio-shell.sidebar-collapsed .sidebar-toggle svg { transform: none; }
+@media (min-width: 851px) {
+  .studio-shell.sidebar-collapsed { grid-template-columns: 64px minmax(0, 1fr); }
+  .studio-shell.sidebar-collapsed .sidebar { padding: 46px 8px 16px; align-items: center; }
+  .studio-shell.sidebar-collapsed .sidebar-toggle { right: 19px; }
+  .studio-shell.sidebar-collapsed .brand > span:last-child,
+  .studio-shell.sidebar-collapsed .project-switcher,
+  .studio-shell.sidebar-collapsed .sidebar-note,
+  .studio-shell.sidebar-collapsed .nav-label,
+  .studio-shell.sidebar-collapsed .nav-count { display: none; }
+  .studio-shell.sidebar-collapsed .brand { margin-bottom: 24px; }
+  .studio-shell.sidebar-collapsed nav button { justify-content: center; padding-inline: 0; width: 44px; }
+  .studio-shell.sidebar-collapsed .connection { font-size: 0; justify-content: center; width: 44px; }
 }
 /* Collapsed: the panel is gone and the canvas takes the full width with the transport's side padding,
    so the song map lines up with the timeline below. A slim tab centred on the right edge reopens it. */
@@ -1085,6 +1116,33 @@ main {
 }
 .reference-card p {
   font-size: 12px;
+}
+.reference-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.reference-actions .quiet {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.reference-card .reference-used {
+  margin: 0;
+  color: var(--muted);
+}
+.danger {
+  border: 1px solid #f87171;
+  padding: 8px 11px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 650;
+  color: #fecaca;
+  background: #3a1414;
+}
+.danger:hover:not(:disabled) {
+  background: #4c1a1a;
 }
 .reference-placeholder {
   aspect-ratio: 4/3;

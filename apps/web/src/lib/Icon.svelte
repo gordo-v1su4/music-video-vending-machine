@@ -17,7 +17,8 @@
     | "mute"
     | "check"
     | "note"
-    | "chevron";
+    | "chevron"
+    | "board";
   let { name, size = 20 }: { name: IconName; size?: number } = $props();
   const paths: Record<IconName, string> = {
     story: "M5 4h14v16H5z M8 8h8 M8 12h8 M8 16h5",
@@ -38,6 +39,7 @@
     volume: "M11 5 6 9H2v6h4l5 4z M15.5 8.5a5 5 0 0 1 0 7 M19 5a10 10 0 0 1 0 14",
     mute: "M11 5 6 9H2v6h4l5 4z M22 9l-6 6 M16 9l6 6",
     check: "M20 6 9 17l-5-5",
+    board: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
     note: "M4 5h16v11H10l-6 4z M8 9h8 M8 12h5",
     chevron: "M9 6l6 6-6 6",
   };

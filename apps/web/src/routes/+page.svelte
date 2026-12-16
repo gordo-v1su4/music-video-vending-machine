@@ -23,12 +23,15 @@
   import ProcessingStack from "$lib/ProcessingStack.svelte";
   import LyricsAnalysis from "$lib/LyricsAnalysis.svelte";
   import { sectionLyrics, extractLyricReference } from "$lib/section-lyrics";
+  import CastLocations from "$lib/CastLocations.svelte";
+  import Storyboards from "$lib/Storyboards.svelte";
+  import { referenceUsers } from "$lib/references";
   import { time, videoPosition } from "$lib/timing";
   import { playbackIdentity } from "$lib/playback-identity";
   import "../app.css";
   import "../polish.css";
 
-  type View = "Story" | "References" | "Production" | "Review";
+  type View = "Story" | "References" | "Storyboard" | "Production" | "Review";
   let view = $state<View>("Story");
   const defaultOrigin =
     import.meta.env.VITE_API_ORIGIN || "http://127.0.0.1:5199";
@@ -63,6 +66,15 @@
   let audioBreaks = $state<AudioBreak[]>([]);
   let referenceAsset = $state("");
   let referenceName = $state("");
+  let confirmRemoveId = $state<string | null>(null);
+  let referenceUse = $derived(
+    Object.fromEntries(
+      (project?.references ?? []).map((r) => [
+        r.id,
+        project ? referenceUsers(r.id, project) : [],
+      ]),
+    ) as Record<string, string[]>,
+  );
   let referenceRole = $state<Reference["role"]>("inspiration");
   let referenceDescription = $state("");
   let videoMs = $state(0);
@@ -79,6 +91,13 @@
     if (project && (view === "Review" || !pilotCut.info)) void pilotCut.load();
   });
   // Collapsible right inspector; remembered per browser.
+  let sidebarCollapsed = $state(
+    (() => { try { return localStorage.getItem("mvvm.sidebarCollapsed") === "1"; } catch { return false; } })(),
+  );
+  function toggleSidebar() {
+    sidebarCollapsed = !sidebarCollapsed;
+    try { localStorage.setItem("mvvm.sidebarCollapsed", sidebarCollapsed ? "1" : "0"); } catch { /* storage unavailable */ }
+  }
   let inspectorCollapsed = $state(
     (() => { try { return localStorage.getItem("mvvm.inspectorCollapsed") === "1"; } catch { return false; } })(),
   );
@@ -435,6 +454,13 @@
       referenceAsset = "";
     }
   }
+  async function removeReference(id: string) {
+    await action(
+      { type: "removeReference", referenceId: id },
+      "Reference removed.",
+    );
+    confirmRemoveId = null;
+  }
   function addBreak() {
     audioBreaks = [
       ...audioBreaks,
@@ -464,8 +490,15 @@
 >
 
 <a class="skip-link" href="#studio-content">Skip to workspace</a>
-<div class="studio-shell">
+<div class="studio-shell" class:sidebar-collapsed={sidebarCollapsed}>
   <aside class="sidebar">
+    <button
+      class="sidebar-toggle"
+      aria-expanded={!sidebarCollapsed}
+      title={sidebarCollapsed ? "Show sidebar" : "Hide sidebar"}
+      onclick={toggleSidebar}
+      ><Icon name="chevron" size={16} /><span class="sr-only">{sidebarCollapsed ? "Show sidebar" : "Hide sidebar"}</span></button
+    >
     <button
       onclick={showLibrary}
       disabled={dirty || busy}
@@ -498,18 +531,19 @@
         >{/if}
     </div>
     <nav aria-label="Studio views">
-      {#each ["Story", "References", "Production", "Review"] as item, i (item)}
+      {#each ["Story", "References", "Storyboard", "Production", "Review"] as item, i (item)}
         <button
           class:active={view === item}
           aria-current={view === item ? "page" : undefined}
           onclick={() => (view = item as View)}
+          title={sidebarCollapsed ? item : undefined}
           ><span class="nav-glyph" aria-hidden="true"
             ><Icon
-              name={(["story", "image", "production", "review"] as IconName[])[
+              name={(["story", "image", "board", "production", "review"] as IconName[])[
                 i
               ]}
             /></span
-          >{item}{#if item === "Review" && candidateCount}<span
+          ><span class="nav-label">{item}</span>{#if item === "Review" && candidateCount}<span
               class="nav-count">{candidateCount}</span
             >{/if}</button
         >
@@ -686,7 +720,9 @@
                   ? "The world of your song"
                   : view === "References"
                     ? "Find your visual language"
-                    : view === "Production"
+                    : view === "Storyboard"
+                      ? "See the film before it moves"
+                      : view === "Production"
                       ? "From intention to footage"
                       : "Make every moment count"}
               </h1>
@@ -695,7 +731,9 @@
                   ? "A living treatment, one scene at a time."
                   : view === "References"
                     ? "Give the story faces, places, and a point of view."
-                    : view === "Production"
+                    : view === "Storyboard"
+                      ? "Arrange, annotate and lock each section's board."
+                      : view === "Production"
                       ? "Approved inputs. Local generation. Visible progress."
                       : "Compare candidates before changing your active cut."}
               </p>
@@ -744,6 +782,14 @@
               {#if masterAsset}
                 {#key `${project.id}:${masterAsset.id}`}
                   <SongAnalysis client={api} projectId={project.id} asset={masterAsset} source={urls[masterAsset.id]} lyrics={alignedTranscript?.chunks ?? []} available={serverAvailable && !connecting} locked={dirty || busy || sectionLocked} hasSections={sections.length > 0}
+                    savedCutPlan={project.cutPlan ?? null}
+                    replaceWarning={(() => {
+                      const named = sections.filter((s) => s.intent.trim()).length;
+                      const boards = project.storyboards?.length ?? 0;
+                      const parts = [named ? `${named} story sections have beats written` : "", boards ? `${boards} storyboards would be dropped when you save` : ""].filter(Boolean);
+                      return parts.length ? parts.join(", and ") + "." : "";
+                    })()}
+                    onSaveCutPlan={(plan) => void action({ type: "setCutPlan", cutPlan: plan }, `Cut timing saved: ${plan.slots.length} shots at ${plan.densityPercent}% density.`)}
                     onError={(e) => { if (e instanceof ApiError && e.status === 401) report(e); }}
                     onUse={(result) => {
                       if (dirty || busy || sectionLocked || !serverAvailable) return;
@@ -957,6 +1003,28 @@
                     >
                     <h2>{reference.name}</h2>
                     <p>{reference.description}</p>
+                    <div class="reference-actions">
+                      {#if referenceUse[reference.id]?.length}<p class="reference-used">
+                          Used by {referenceUse[reference.id].join(", ")}. Take it off there to
+                          remove it.
+                        </p>{:else if confirmRemoveId === reference.id}<button
+                          class="danger"
+                          disabled={busy}
+                          onclick={() => removeReference(reference.id)}
+                          >Confirm remove</button
+                        ><button
+                          class="quiet"
+                          disabled={busy}
+                          onclick={() => (confirmRemoveId = null)}
+                          >Cancel</button
+                        >{:else}<button
+                          class="quiet"
+                          disabled={busy}
+                          aria-label={`Remove reference ${reference.name}`}
+                          onclick={() => (confirmRemoveId = reference.id)}
+                          ><Icon name="close" size={16} /> Remove</button
+                        >{/if}
+                    </div>
                   </div>
                 </article>{:else}<div class="empty-inline spacious">
                   <span aria-hidden="true"><Icon name="image" /></span>
@@ -1015,6 +1083,20 @@
                   Save your story edits before adding a reference.
                 </p>{/if}
             </form>
+            <CastLocations
+              {project}
+              {urls}
+              disabled={!serverAvailable || connecting || busy || dirty}
+              act={action}
+            />
+          {:else if view === "Storyboard"}
+            <Storyboards
+              {project}
+              {urls}
+              images={imageAssets}
+              disabled={!serverAvailable || connecting || busy || dirty}
+              act={action}
+            />
           {:else if view === "Production"}
             <article class="panel approval-panel">
               <div class="section-heading">

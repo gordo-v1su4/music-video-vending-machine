@@ -354,10 +354,10 @@ nav button.active .nav-glyph { color: var(--accent-strong); }
     #0d0d10;
 }
 .playhead::-webkit-slider-thumb {
-  width: 14px;
-  height: 14px;
-  margin-top: -5px;
-  border-radius: 50%;
+  width: 7px;
+  height: 22px;
+  margin-top: -9px;
+  border-radius: 2px;
   border: 2px solid var(--accent-strong);
   background: #1a1524;
   box-shadow: 0 0 0 3px rgb(11 11 13 / 90%), 0 0 16px rgb(167 139 250 / 55%);
@@ -367,9 +367,9 @@ nav button.active .nav-glyph { color: var(--accent-strong); }
 .playhead::-moz-range-track { height: 6px; border-radius: 999px; border: 1px solid var(--hairline-strong); background: #0d0d10; }
 .playhead::-moz-range-progress { height: 6px; border-radius: 999px; background: linear-gradient(90deg, #6d5ae6, var(--accent) 70%, var(--accent-strong)); }
 .playhead::-moz-range-thumb {
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
+  width: 5px;
+  height: 20px;
+  border-radius: 2px;
   border: 2px solid var(--accent-strong);
   background: #1a1524;
   box-shadow: 0 0 0 3px rgb(11 11 13 / 90%), 0 0 16px rgb(167 139 250 / 55%);

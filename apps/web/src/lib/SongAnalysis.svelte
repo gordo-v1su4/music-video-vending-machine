@@ -7,14 +7,20 @@
   import { studioClock } from './studio-clock.svelte';
   import { buildCutMap, energyAt, hitCurve, type CutSource } from './cut-map';
   import { beatMsFrom, findImpacts, findStutters, planChunks } from './edit-plan';
+  import { cutPlanFrom, type CutPlan } from './cut-plan';
 
-  let { client, projectId, asset, source, lyrics = [], available, locked, hasSections, focus, onUse, onError }: {
+  let { client, projectId, asset, source, lyrics = [], available, locked, hasSections, focus, onUse, onError, savedCutPlan = null, onSaveCutPlan, replaceWarning = '' }: {
     client: StudioApi; projectId: string; asset: Asset; source?: string;
     /** Open zoomed to this song window once the analysis loads (e.g. a production passage). */
     focus?: { startMs: number; endMs: number };
     available: boolean; locked: boolean; hasSections: boolean;
     lyrics?: NonNullable<TranscriptionJob['result']>['chunks'];
     onUse: (result: SongAnalysis) => void; onError: (error: unknown) => void;
+    /** The project's saved cut timing; the slider starts from its density. */
+    savedCutPlan?: CutPlan | null;
+    /** What replacing the story sections would throw away; asks for a second click when set. */
+    replaceWarning?: string;
+    onSaveCutPlan?: (plan: CutPlan) => void;
   } = $props();
   let job = $state<AnalysisJob | null>(null);
   let problem = $state('');
@@ -62,7 +68,10 @@
   const uid = $props.id();
 
   // Music-driven cut map (cut-map.ts): where the edit should cut, from onsets, energy jumps and sections.
+  // The project's saved density wins; the browser only remembers it for projects without one.
   let density = $state((() => { try { return Number(localStorage.getItem('mvvm.cutDensity')) || 0.45; } catch { return 0.45; } })());
+  const savedDensity = $derived(savedCutPlan?.densityPercent);
+  $effect(() => { if (savedDensity != null) density = savedDensity / 100; });
   function setDensity(value: number) {
     density = value;
     try { localStorage.setItem('mvvm.cutDensity', String(value)); } catch { /* storage unavailable */ }
@@ -81,6 +90,9 @@
     const impacts = findImpacts(result.energy, beatMs, hits);
     return { beatMs, stutters, impacts, chunks: planChunks(cutMap, result.energy, { stutters, impacts }) };
   });
+  const cutPlan = $derived(cutMap && result ? cutPlanFrom(cutMap, density, result.durationMs) : null);
+  const cutPlanSaved = $derived(!!cutPlan && !!savedCutPlan && JSON.stringify(cutPlan) === JSON.stringify(savedCutPlan));
+  let confirmReplace = $state(false);
   let exportState = $state('');
   async function exportEditPlan() {
     if (!result || !editPlan) return;
@@ -271,7 +283,7 @@
   {/if}
   {#if result}
     <dl class="analysis-facts">
-      <div class="fact lead"><dt>Tempo measured</dt><dd>{result.bpm.toFixed(2)}<small>BPM</small></dd></div>
+      <div class="fact lead"><dt>Tempo</dt><dd title={`Measured ${result.bpm.toFixed(2)} BPM`}>{Math.round(result.bpm)}<small>BPM</small></dd></div>
       <div class="fact"><dt>Beats</dt><dd>{result.beatsMs.length}</dd></div>
       <div class="fact"><dt>Musical sections</dt><dd>{result.sections.length}</dd></div>
       <div class="fact"><dt>Length</dt><dd>{time(result.durationMs)}</dd></div>
@@ -284,6 +296,8 @@
           aria-valuetext={`${Math.round(density * 100)} percent, ${cutStats.total} cuts`}
           oninput={(e) => setDensity(Number(e.currentTarget.value))} />
         <span class="cut-summary">{cutStats.total} shots across the song · {zoomed ? `${cutStats.inView} in view · ` : ''}average {cutStats.avgS.toFixed(1)} s{#if editPlan}{' · '}{editPlan.chunks.length} prompt chunks · {editPlan.stutters.length} stutters · {editPlan.impacts.length} impacts · {cutMap?.builds.length ?? 0} builds{/if}</span>
+        {#if onSaveCutPlan}<button class="quiet export" onclick={() => cutPlan && onSaveCutPlan(cutPlan)} disabled={!cutPlan || cutPlanSaved || locked}
+          title="Video prompts and the edit take their shot timings from the saved cut timing.">{cutPlanSaved ? 'Cut timing saved' : savedCutPlan ? 'Save new cut timing' : 'Save cut timing'}</button>{/if}
         <button class="quiet export" onclick={exportEditPlan} disabled={!editPlan}>Export edit plan</button>
         {#if exportState}<span class="cut-summary" role="status">{exportState}</span>{/if}
       </div>
@@ -359,7 +373,13 @@
       {#each result.warnings as warning, i (i)}<p>{warning}</p>{/each}
       <p>Structure model: {result.method}. Native beat confidence: {result.nativeConfidence.toFixed(2)} (not a percentage).</p>
     </details>
-    <button class="primary" disabled={!available || locked || !result.sections.length} onclick={() => { if (result) onUse(result); }}>{hasSections ? 'Replace draft with detected sections' : 'Use as editable story sections'}</button>
+    {#if confirmReplace}
+      <p class="replace-warning" role="alert">{replaceWarning} Replace them with the detected sections?</p>
+      <button class="danger" disabled={!available || locked} onclick={() => { confirmReplace = false; if (result) onUse(result); }}>Yes, replace</button>
+      <button class="quiet" onclick={() => (confirmReplace = false)}>Keep my sections</button>
+    {:else}
+      <button class="primary" disabled={!available || locked || !result.sections.length} onclick={() => { if (!result) return; if (replaceWarning) confirmReplace = true; else onUse(result); }}>{hasSections ? 'Replace draft with detected sections' : 'Use as editable story sections'}</button>
+    {/if}
     {#if locked}<p class="small-note">Save your current edits first. Sections cannot be replaced after shots or edit revisions exist.</p>{:else}<p class="small-note">Creates an editable draft below. Save it when the boundaries look right.</p>{/if}
   {/if}
 </section>
@@ -380,6 +400,7 @@
   @media (max-width: 720px) { .analysis-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   .cut-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 10px; }
   .cut-controls .density { width: min(320px, 100%); }
+  .replace-warning { margin: 0 0 8px; color: #fcd34d; font-size: 12px; }
   .cut-controls label { font-size: 12px; color: var(--muted); white-space: nowrap; }
   .cut-controls label strong { color: var(--accent-strong, #f4f4f5); font-weight: 500; font-family: var(--mono, inherit); font-variant-numeric: tabular-nums; margin-left: 4px; }
   .cut-controls .density { margin: 0; height: 24px; }
