@@ -30,6 +30,22 @@ describe("reference sections", () => {
   });
 });
 
+describe("card order", () => {
+  test("headshots come first and group sheets after them, each keeping story order", () => {
+    const mixed = {
+      ...project,
+      references: [...project.references, ref("juliet", "Juliet house sheet"), ref("order", "The Order faction sheet")],
+      characters: [
+        project.characters[1],
+        project.characters[0],
+        { id: "c3", name: "The Order", description: "Hunters.", looks: [look("l3", ["order"])] },
+        { id: "c4", name: "Juliet", description: "Lead.", looks: [look("l4", ["juliet"])] },
+      ],
+    };
+    expect(characterCards(mixed).map((c) => c.character.name)).toEqual(["Romeo", "Juliet", "The Red House", "The Order"]);
+  });
+});
+
 describe("headshot", () => {
   test("a house sheet shows its right 38% at full height, face centred", () => {
     expect(headshotView(false)).toEqual({ crop: true, sizePercent: 263.16, position: "100% 50%", aspect: "1021 / 1520" });

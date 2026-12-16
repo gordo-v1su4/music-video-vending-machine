@@ -416,7 +416,10 @@
   .lib-head button { white-space: nowrap; flex: none; }
   .n { font-family: var(--mono); font-size: 12px; color: var(--text-3); font-weight: 500; margin-left: 4px; }
 
-  .headshots { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 14px; }
+  /* Every card is the same height; width follows the image: a headshot panel is 1021×1520, a group sheet 2688×1520. */
+  .headshots { --card-h: 260px; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px; }
+  .headshots .headshot { width: calc(var(--card-h) * 1021 / 1520); }
+  .headshots .headshot.wide { width: calc(var(--card-h) * 2688 / 1520); }
   .headshot, .plate {
     display: grid;
     gap: 8px;
@@ -427,7 +430,6 @@
     text-align: left;
     cursor: pointer;
   }
-  .headshot.wide { grid-column: span 2; }
   .face, .frame {
     position: relative;
     display: block;
@@ -517,7 +519,7 @@
   .add-actions { grid-column: 1 / -1; display: flex; gap: 8px; }
   @media (max-width: 760px) {
     .add-inline { grid-template-columns: 1fr; }
-    .headshot.wide { grid-column: span 1; }
+    .headshots { --card-h: 180px; }
   }
   @media (prefers-reduced-motion: reduce) {
     .drawer { animation: none; }

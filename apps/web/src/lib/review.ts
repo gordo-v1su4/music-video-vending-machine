@@ -31,9 +31,10 @@ export function isGroupSheet(reference: Pick<Reference, "name">): boolean {
 }
 
 /** One card per Character: its first sheet and whether every Look is approved. */
+/** Character cards: headshots first, then group sheets, each in story order. */
 export function characterCards(project: ReviewProject) {
   const byId = new Map(project.references.map((r) => [r.id, r]));
-  return (project.characters ?? []).map((character) => {
+  const cards = (project.characters ?? []).map((character) => {
     const sheet = character.looks.flatMap((l) => l.sheetReferenceIds).map((id) => byId.get(id)).find((r) => !!r) ?? null;
     return {
       character,
@@ -42,6 +43,7 @@ export function characterCards(project: ReviewProject) {
       group: !!sheet && isGroupSheet(sheet),
     };
   });
+  return [...cards.filter((c) => !c.group), ...cards.filter((c) => c.group)];
 }
 
 /** CSS background sizing that shows a house sheet's headshot, or a group sheet whole. */
