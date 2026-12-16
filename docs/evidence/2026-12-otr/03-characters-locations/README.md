@@ -57,3 +57,7 @@ Project: "OTR — Romeo & Juliet (future)", revision 73 at the end of this slice
 ## The Prince (2026-12-15)
 
 New Character from the owner's ram-lounge still: the Prince (Escalus), ruler above both houses. Face lock on GPT Image 2.6 (job 357e8eab), then a house sheet with `house-character-sheet-v1` (job c6b3b238), prompt in `prompts/prince-house-sheet-v1.md`. Owner approved it as generated, with two known misses: the front view is cut at the jaw rather than mid-neck, and the coat has notch lapels instead of a shawl collar. Added as an exact reference with the Look "Black coat" and approved in the app (revision 115). Screenshot of the sheet: `15-prince-house-sheet.jpg`.
+
+## Mercutio (2026-12-16)
+
+New Character from two owner stills (red shearling, bloodied in the car): Mercutio, Romeo's friend and the Prince's kin. Face lock on GPT Image 2.6 from both stills, wounds and rain left out (job eda026f8), then a house sheet with `house-character-sheet-v1` (job 8d6baa22), prompt in `prompts/mercutio-house-sheet-v1.md`. Passed every QC line. Added as an exact reference with the Look "Red shearling" and approved in the app (revision 118). Screenshot: `16-mercutio-house-sheet.jpg`.
