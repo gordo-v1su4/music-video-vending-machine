@@ -781,18 +781,24 @@
           {/if}
           {#if view === "Story"}
             <div class="story-canvas">
-              <div class="logline-row">
-                <label class="logline-label" for="logline">Logline</label>
-                <input
-                  id="logline"
-                  class="logline"
-                  bind:value={logline}
-                  maxlength="200"
-                  autocomplete="off"
-                  placeholder="The film in one sentence."
-                />
-                {#if logline.length > 160}<span class="subtle">{logline.length} / 200</span>{/if}
-              </div>
+              <article class="treatment-paper logline-paper">
+                <div class="paper-heading">
+                  <span class="paper-icon" aria-hidden="true"><Icon name="note" /></span>
+                  <h2><label for="logline">Logline</label></h2>
+                  <textarea
+                    id="logline"
+                    class="logline"
+                    bind:value={logline}
+                    maxlength="200"
+                    rows="1"
+                    autocomplete="off"
+                    placeholder="Write the film in one sentence"
+                    onkeydown={(e) => { if (e.key === "Enter") e.preventDefault(); }}
+                    oninput={() => (logline = logline.replace(/\s*\n\s*/g, " "))}
+                  ></textarea>
+                  {#if logline.length > 160}<span class="subtle">{logline.length} / 200</span>{/if}
+                </div>
+              </article>
               <details class="treatment-paper treatment-drawer" bind:open={treatmentOpen}>
                 <summary class="paper-heading">
                   <span class="paper-icon" aria-hidden="true"

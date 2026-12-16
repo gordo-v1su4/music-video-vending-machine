@@ -464,11 +464,18 @@ nav button.active .nav-glyph { color: var(--accent-strong); }
 }
 
 /* Story: logline on top, treatment folds away */
-.logline-row { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; padding: 0 4px; }
-.logline-label { flex: none; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-3, #a1a1aa); }
-.logline-row input.logline { flex: 1; min-width: 0; height: 36px; padding: 0 12px; font-size: 14px; background: #202023; border: 1px solid #3f3f46; border-radius: 8px; color: #f4f4f5; }
-.logline-row input.logline:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.logline-row .subtle { flex: none; font-size: 12px; }
+/* Logline and Treatment share one card style: icon, title, then the text on the same line */
+.story-canvas .logline-paper { padding-top: 14px; padding-bottom: 14px; margin-bottom: 12px; }
+.logline-paper .paper-heading { min-height: 32px; }
+.logline-paper h2 { flex: none; }
+.logline-paper h2 label { font: inherit; color: inherit; cursor: text; }
+.logline-paper .paper-heading { align-items: flex-start; }
+.logline-paper .paper-heading > :not(textarea) { margin-top: 5px; }
+.treatment-paper textarea.logline { flex: 1; min-width: 0; min-height: 32px; field-sizing: content; resize: none; padding: 5px 10px; font-size: 14px; line-height: 1.5; color: #f4f4f5; background: transparent; border: 1px solid transparent; border-radius: 6px; }
+.treatment-paper textarea.logline:hover { border-color: #3f3f46; }
+.treatment-paper textarea.logline:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; background: #18181b; }
+.treatment-paper textarea.logline::placeholder { color: #a1a1aa; }
+.logline-paper .subtle { flex: none; margin-left: 0; }
 .treatment-drawer { padding-top: 14px; padding-bottom: 14px; }
 .treatment-drawer > summary { list-style: none; cursor: pointer; min-height: 32px; border-radius: 6px; }
 .treatment-drawer > summary::-webkit-details-marker { display: none; }
