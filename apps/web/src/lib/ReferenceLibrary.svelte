@@ -417,7 +417,7 @@
   .n { font-family: var(--mono); font-size: 12px; color: var(--text-3); font-weight: 500; margin-left: 4px; }
 
   /* Every card is the same height; width follows the image: a headshot panel is 1021×1520, a group sheet 2688×1520. */
-  .headshots { --card-h: 260px; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px; }
+  .headshots { --card-h: 150px; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px; }
   .headshots .headshot { width: calc(var(--card-h) * 1021 / 1520); }
   .headshots .headshot.wide { width: calc(var(--card-h) * 2688 / 1520); }
   .headshot, .plate {
@@ -465,7 +465,7 @@
   .badge.ok { border-color: rgb(166 203 187 / 40%); color: #cfe6dc; }
   .badge.flag { left: auto; right: 8px; top: 8px; bottom: auto; border-color: #f87171; color: #fecaca; }
 
-  .plates { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
+  .plates { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
   .plate.other { cursor: default; }
   .frame-button { padding: 0; border: 0; background: none; cursor: pointer; display: block; }
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -519,7 +519,7 @@
   .add-actions { grid-column: 1 / -1; display: flex; gap: 8px; }
   @media (max-width: 760px) {
     .add-inline { grid-template-columns: 1fr; }
-    .headshots { --card-h: 180px; }
+    .headshots { --card-h: 120px; }
   }
   @media (prefers-reduced-motion: reduce) {
     .drawer { animation: none; }
