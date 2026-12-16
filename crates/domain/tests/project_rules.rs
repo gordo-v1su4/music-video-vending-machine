@@ -326,7 +326,12 @@ fn reapproval_does_not_authorize_old_direction_candidates() {
     );
 }
 
+/// A reference the owner has already opened at full size, so its approvals can go ahead.
 fn reference(p: Project, role: ReferenceRole) -> (Project, Uuid) {
+    let (p, id) = unreviewed_reference(p, role);
+    (step(p, Action::ReviewReference { reference_id: id }), id)
+}
+fn unreviewed_reference(p: Project, role: ReferenceRole) -> (Project, Uuid) {
     let id = Uuid::new_v4();
     let p = step(
         p,
@@ -959,4 +964,187 @@ fn legacy_projects_without_cut_plan_keep_their_approval() {
     let restored: Project = serde_json::from_value(legacy).unwrap();
     assert!(restored.production_approved());
     assert!(restored.cut_plan.is_none());
+}
+
+#[test]
+fn approval_waits_until_each_sheet_and_plate_was_opened_at_full_size() {
+    let (p, sheet) = unreviewed_reference(approved(), ReferenceRole::Exact);
+    let (p, plate) = unreviewed_reference(p, ReferenceRole::Exact);
+    let coat = look(sheet, "Grey coat");
+    let pool = place(plate);
+    let p = step(
+        p,
+        Action::SetCharacters {
+            characters: vec![traveller(vec![coat.clone()])],
+        },
+    );
+    let p = step(
+        p,
+        Action::SetLocations {
+            locations: vec![pool.clone()],
+        },
+    );
+    assert!(err(&p, Action::ApproveLook { look_id: coat.id }).contains("full size"));
+    assert!(
+        err(
+            &p,
+            Action::ApproveLocation {
+                location_id: pool.id
+            }
+        )
+        .contains("full size")
+    );
+
+    let p = step(
+        p,
+        Action::ReviewReference {
+            reference_id: sheet,
+        },
+    );
+    let p = step(
+        p,
+        Action::ReviewReference {
+            reference_id: plate,
+        },
+    );
+    // Reviewing twice is harmless and keeps one record.
+    let p = step(
+        p,
+        Action::ReviewReference {
+            reference_id: plate,
+        },
+    );
+    assert_eq!(p.reviewed_reference_ids.len(), 2);
+    let p = step(p, Action::ApproveLook { look_id: coat.id });
+    let p = step(
+        p,
+        Action::ApproveLocation {
+            location_id: pool.id,
+        },
+    );
+    assert!(p.characters[0].looks[0].approved && p.locations[0].approved);
+    assert!(
+        err(
+            &p,
+            Action::ReviewReference {
+                reference_id: Uuid::new_v4()
+            }
+        )
+        .contains("Unknown reference")
+    );
+}
+
+#[test]
+fn reviewing_a_reference_keeps_production_approval_and_legacy_projects_load() {
+    let (p, keyframe) = unreviewed_reference(approved(), ReferenceRole::Exact);
+    let p = approve_production(&p).unwrap();
+    let p = step(
+        p,
+        Action::ReviewReference {
+            reference_id: keyframe,
+        },
+    );
+    assert!(p.production_approved());
+
+    let mut legacy = serde_json::to_value(&p).unwrap();
+    legacy
+        .as_object_mut()
+        .unwrap()
+        .remove("reviewedReferenceIds");
+    let restored: Project = serde_json::from_value(legacy).unwrap();
+    assert!(restored.reviewed_reference_ids.is_empty());
+    assert!(restored.production_approved());
+
+    // A removed reference leaves no review record behind.
+    let p = step(
+        p,
+        Action::RemoveReference {
+            reference_id: keyframe,
+        },
+    );
+    assert!(p.reviewed_reference_ids.is_empty());
+}
+
+fn two_sections(p: Project) -> (Project, Section, Section) {
+    let first = Section {
+        id: Uuid::new_v4(),
+        name: "Cold open".into(),
+        start_ms: 0,
+        end_ms: 12_000,
+        intent: "On the run".into(),
+    };
+    let second = Section {
+        id: Uuid::new_v4(),
+        name: "Chorus".into(),
+        start_ms: 12_000,
+        end_ms: 60_000,
+        intent: "The run".into(),
+    };
+    let p = step(
+        p,
+        Action::SetSections {
+            sections: vec![first.clone(), second.clone()],
+        },
+    );
+    (p, first, second)
+}
+
+#[test]
+fn section_change_that_deletes_a_locked_storyboard_is_refused() {
+    let (p, first, second) = two_sections(approved());
+    let p = set_board(p, board(first.id, 9));
+    let p = step(
+        p,
+        Action::ApproveStoryboard {
+            section_id: first.id,
+        },
+    );
+    let p = set_board(p, board(second.id, 4));
+
+    // Dropping "Cold open" would delete its locked board: refused, naming the section and its time.
+    let merged = Section {
+        start_ms: 0,
+        ..second.clone()
+    };
+    let message = err(
+        &p,
+        Action::SetSections {
+            sections: vec![merged],
+        },
+    );
+    assert!(message.contains("Cold open"), "{message}");
+    assert!(message.contains("0:00–0:12"), "{message}");
+    assert!(message.contains("Unlock"), "{message}");
+    assert_eq!(p.storyboards.len(), 2, "nothing changed");
+
+    // Retiming a section keeps its id and its locked board.
+    let retimed = step(
+        p.clone(),
+        Action::SetSections {
+            sections: vec![
+                Section {
+                    end_ms: 10_000,
+                    ..first.clone()
+                },
+                Section {
+                    start_ms: 10_000,
+                    ..second.clone()
+                },
+            ],
+        },
+    );
+    assert!(retimed.storyboards.iter().any(|b| b.approved));
+
+    // An unlocked draft board can go with its section.
+    let dropped = step(
+        p,
+        Action::SetSections {
+            sections: vec![Section {
+                end_ms: 60_000,
+                ..first
+            }],
+        },
+    );
+    assert_eq!(dropped.storyboards.len(), 1);
+    assert_eq!(dropped.storyboards[0].section_id, dropped.sections[0].id);
 }

@@ -11,6 +11,8 @@
     type Storyboard,
   } from "./storyboards";
   import { sectionShots, shotTimeline } from "./cut-plan";
+  import { Autosave, rebase, type AutosaveStatus } from "./autosave";
+  import { untrack } from "svelte";
 
   type ProjectAction = components["schemas"]["Action"];
   type Asset = components["schemas"]["Asset"];
@@ -20,24 +22,51 @@
     images,
     disabled,
     act,
+    autosave,
   }: {
     project: Project;
     urls: Record<string, string>;
     images: Asset[];
     disabled: boolean;
     act: (value: ProjectAction, message: string) => Promise<void>;
+    /** Saves without blocking the board; throws when the change is refused. */
+    autosave: (value: ProjectAction) => Promise<void>;
   } = $props();
 
   let sectionId = $state<string | null>(null);
   const section = $derived(
     project.sections.find((s) => s.id === sectionId) ?? project.sections[0],
   );
-  // The draft follows the saved board; every save replaces it with the server's answer.
+  // The draft follows the saved board and saves itself shortly after each change; the saved key
+  // carries the board itself, so switching sections never saves one board into another.
   let draft = $state<Storyboard | null>(null);
-  $effect(() => {
-    void project.revision;
-    if (section) draft = structuredClone($state.snapshot(boardFor(project, section.id)) as Storyboard);
+  let draftBase: Storyboard | null = null;
+  let boardSave = $state<{ status: AutosaveStatus; message: string }>({ status: "saved", message: "" });
+  const boardSaver = new Autosave((key) => autosave({ type: "setStoryboard", storyboard: JSON.parse(key) as Storyboard }), {
+    onchange: (st) => (boardSave = st),
   });
+  $effect(() => {
+    const s = section;
+    if (!s) return;
+    const next = structuredClone($state.snapshot(boardFor(project, s.id)) as Storyboard);
+    untrack(() => {
+      const current = draft && draft.sectionId === s.id ? ($state.snapshot(draft) as Storyboard) : null;
+      draft = current && draftBase?.sectionId === s.id ? rebase(current, draftBase, next) : next;
+      draftBase = next;
+      boardSaver.reset(JSON.stringify(next));
+      if (JSON.stringify(draft) !== JSON.stringify(next)) boardSaver.change(JSON.stringify(draft));
+    });
+  });
+  $effect(() => {
+    const key = JSON.stringify(draft);
+    untrack(() => {
+      if (draft) boardSaver.change(key);
+    });
+  });
+  function choose(id: string) {
+    void boardSaver.flush();
+    sectionId = id;
+  }
   const saved = $derived(section ? boardFor(project, section.id) : null);
   const dirty = $derived(
     !!draft && JSON.stringify(draft) !== JSON.stringify(saved),
@@ -87,9 +116,6 @@
     else if (dragAsset) addFrame(dragAsset, at);
     dragFrom = dragAsset = dropAt = null;
   }
-  async function save() {
-    if (draft) await act({ type: "setStoryboard", storyboard: draft }, "Storyboard saved.");
-  }
   async function lock() {
     if (section) await act({ type: "approveStoryboard", sectionId: section.id }, "Storyboard locked.");
   }
@@ -114,7 +140,7 @@
         role="tab"
         aria-selected={s.id === section?.id}
         class:active={s.id === section?.id}
-        onclick={() => (sectionId = s.id)}
+        onclick={() => choose(s.id)}
       >
         <span class="strip-index">{i + 1}</span>
         <span class="strip-name">{s.name}</span>
@@ -147,11 +173,14 @@
           <span class="tag lock-tag"><Icon name="check" size={14} /> Locked</span>
           <button class="quiet" {disabled} onclick={unlock}>Unlock to change</button>
         {:else}
-          <button class="quiet" disabled={disabled || !dirty} onclick={save}>Save board</button>
+          <span class="save-state {boardSave.status}" role="status" aria-live="polite" title={boardSave.message || undefined}
+            >{boardSave.status === "saving" ? "Saving…" : boardSave.status === "pending" ? "Unsaved changes…" : boardSave.status === "failed" ? `Not saved: ${boardSave.message}` : "Board saved"}</span
+          >
+          {#if boardSave.status === "failed"}<button class="quiet" {disabled} onclick={() => boardSaver.flush(JSON.stringify(draft))}>Try again</button>{/if}
           <button
             class="primary"
             disabled={disabled || dirty || !draft.frames.length}
-            title={dirty ? "Save the board before locking it." : undefined}
+            title={dirty ? "Locks once your changes are saved." : undefined}
             onclick={lock}>Lock board</button
           >
         {/if}
@@ -256,7 +285,6 @@
         </li>
       {/if}
     </ol>
-    {#if dirty}<p class="subtle unsaved">Unsaved changes to this board.</p>{/if}
 
     {#if !locked}
       <details class="tray panel" bind:open={trayOpen}>
@@ -348,7 +376,6 @@
   .board-note { color: #d4d4d8; }
   .board-note.has-note { border-color: #a78bfa88; }
   .drop-slot { place-items: center; align-content: center; min-height: 140px; border-style: dashed; text-align: center; }
-  .unsaved { margin: 0; color: #fcd34d; }
   .tray summary { cursor: pointer; font-weight: 650; }
   .tray-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin: 10px 0; }
   .tray-item {

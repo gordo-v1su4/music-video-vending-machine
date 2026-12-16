@@ -215,6 +215,10 @@ pub struct Project {
     pub storyboards: Vec<Storyboard>,
     #[serde(default)]
     pub cut_plan: Option<CutPlan>,
+    /// References the owner has opened at full size in the app. A sheet or plate is approved
+    /// only after this review; it records looking, and is not part of what production approves.
+    #[serde(default)]
+    pub reviewed_reference_ids: Vec<Uuid>,
     pub breaks: Vec<AudioBreak>,
     pub shots: Vec<Shot>,
     pub revisions: Vec<EditRevision>,
@@ -262,6 +266,11 @@ pub enum Action {
     },
     /// Drop a reference no Character sheet or Location plate still lists.
     RemoveReference {
+        #[serde(rename = "referenceId")]
+        reference_id: Uuid,
+    },
+    /// Record that the owner opened this reference at full size in the app.
+    ReviewReference {
         #[serde(rename = "referenceId")]
         reference_id: Uuid,
     },
@@ -349,6 +358,7 @@ impl Project {
             locations: vec![],
             storyboards: vec![],
             cut_plan: None,
+            reviewed_reference_ids: vec![],
             breaks: vec![],
             shots: vec![],
             revisions: vec![],
@@ -468,6 +478,25 @@ impl Project {
                     "Section restructuring after shot planning requires a new project in this foundation release.",
                 )?;
                 validate_sections(&sections, self.duration_ms())?;
+                // A section change never deletes a locked storyboard: the owner unlocks it first.
+                let lost: Vec<String> = self
+                    .sections
+                    .iter()
+                    .filter(|s| {
+                        !sections.iter().any(|n| n.id == s.id)
+                            && self
+                                .storyboards
+                                .iter()
+                                .any(|b| b.section_id == s.id && b.approved)
+                    })
+                    .map(|s| format!("{} ({}–{})", s.name, clock(s.start_ms), clock(s.end_ms)))
+                    .collect();
+                if !lost.is_empty() {
+                    return Err(DomainError::Invalid(format!(
+                        "This change would delete the locked storyboard for {}. Unlock it on the Storyboard screen, or keep that section.",
+                        lost.join(", ")
+                    )));
+                }
                 // Surviving sections keep their Looks; new sections need an explicit assignment.
                 self.look_assignments
                     .retain(|a| sections.iter().any(|s| s.id == a.section_id));
@@ -520,6 +549,16 @@ impl Project {
                     )));
                 }
                 self.references.retain(|r| r.id != reference_id);
+                self.reviewed_reference_ids.retain(|id| *id != reference_id);
+            }
+            Action::ReviewReference { reference_id } => {
+                require(
+                    self.references.iter().any(|r| r.id == reference_id),
+                    "Unknown reference.",
+                )?;
+                if !self.reviewed_reference_ids.contains(&reference_id) {
+                    self.reviewed_reference_ids.push(reference_id);
+                }
             }
             Action::SetCharacters { characters } => {
                 self.validate_characters(&characters)?;
@@ -527,6 +566,7 @@ impl Project {
             }
             Action::ApproveLook { look_id } => {
                 let references = &self.references;
+                let reviewed = &self.reviewed_reference_ids;
                 let look = self
                     .characters
                     .iter_mut()
@@ -545,6 +585,12 @@ impl Project {
                     }),
                     "A Look's Character sheet needs at least one exact-match reference.",
                 )?;
+                require(
+                    look.sheet_reference_ids
+                        .iter()
+                        .all(|id| reviewed.contains(id)),
+                    "Open the Character sheet at full size before approving it.",
+                )?;
                 look.approved = true;
             }
             Action::SetLookAssignments { assignments } => {
@@ -557,6 +603,7 @@ impl Project {
             }
             Action::ApproveLocation { location_id } => {
                 let references = &self.references;
+                let reviewed = &self.reviewed_reference_ids;
                 let location = self
                     .locations
                     .iter_mut()
@@ -573,6 +620,13 @@ impl Project {
                             .any(|r| r.id == *id && r.role == ReferenceRole::Exact)
                     }),
                     "A Location plate needs at least one exact-match reference.",
+                )?;
+                require(
+                    location
+                        .plate_reference_ids
+                        .iter()
+                        .all(|id| reviewed.contains(id)),
+                    "Open the Location plate at full size before approving it.",
                 )?;
                 location.approved = true;
             }
@@ -1018,6 +1072,11 @@ impl Project {
     }
 }
 
+/// Song time as m:ss, the way the app shows it.
+fn clock(ms: u64) -> String {
+    let s = ms / 1000;
+    format!("{}:{:02}", s / 60, s % 60)
+}
 fn validate_sections(sections: &[Section], duration: u64) -> Result<()> {
     require(sections.len() <= 200, "Section limit reached.")?;
     let mut ids = HashSet::new();

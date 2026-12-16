@@ -244,7 +244,7 @@
   <main>
     {#if offline && !s}
       <section class="empty">
-        <h2>The production server isn't running</h2>
+        <h2>Not connected: the local production server isn't running</h2>
         <p>Start it from the repository root, then this page reconnects on its own.</p>
         <code>{START}</code>
       </section>

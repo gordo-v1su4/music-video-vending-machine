@@ -428,3 +428,37 @@ nav button.active .nav-glyph { color: var(--accent-strong); }
 @media (forced-colors: active) {
   nav button.active::before { background: Highlight; }
 }
+
+/* ---------- Autosave status (slice 5) ---------- */
+.save-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.save-state::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--mint, #a6cbbb);
+}
+.save-state.pending::before,
+.save-state.saving::before { background: var(--accent); }
+.save-state.saving::before { animation: save-pulse 900ms ease-in-out infinite; }
+.save-state.held::before { background: #d6be91; }
+.save-state.failed { color: #fecaca; white-space: normal; }
+.save-state.failed::before { background: #f87171; }
+@keyframes save-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .save-state.saving::before { animation: none; } }
+.save-error {
+  margin: 0 0 18px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid rgb(248 113 113 / 45%);
+  background: rgb(248 113 113 / 7%);
+  color: #fecaca;
+  font-size: 13px;
+}

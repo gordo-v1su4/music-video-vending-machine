@@ -1,0 +1,69 @@
+import { describe, expect, test } from "bun:test";
+import { characterCards, headshotView, pendingReviews, referenceSections, sheetSizeProblem } from "./review";
+
+const ref = (id: string, name = id) => ({ id, assetId: `asset-${id}`, name, role: "exact" as const, description: `${name} details` });
+const look = (id: string, sheet: string[], approved = true) => ({ id, name: `Look ${id}`, hair: "h", costume: "c", sheetReferenceIds: sheet, approved });
+const project = {
+  references: [ref("key", "Keyframe: the touch"), ref("romeo", "Romeo house sheet"), ref("crew", "Red House faction sheet v2"), ref("roof", "Garage Roof plate"), ref("moodboard")],
+  characters: [
+    { id: "c1", name: "Romeo", description: "Lead.", looks: [look("l1", ["romeo"])] },
+    { id: "c2", name: "The Red House", description: "Crew.", looks: [look("l2", ["crew"], false)] },
+  ],
+  locations: [{ id: "p1", name: "Garage Roof", description: "Concrete", plateReferenceIds: ["roof"], approved: false }],
+  reviewedReferenceIds: ["romeo", "roof"],
+};
+
+describe("reference sections", () => {
+  test("sheets, plates and everything else each get their own section, in story order", () => {
+    const sections = referenceSections(project);
+    expect(sections.sheets.map((r) => r.id)).toEqual(["romeo", "crew"]);
+    expect(sections.plates.map((r) => r.id)).toEqual(["roof"]);
+    expect(sections.other.map((r) => r.id)).toEqual(["key", "moodboard"]);
+  });
+
+  test("a Character card carries its first sheet and whether every Look is approved", () => {
+    const cards = characterCards(project);
+    expect(cards.map((c) => [c.character.name, c.sheet?.id, c.approved, c.group])).toEqual([
+      ["Romeo", "romeo", true, false],
+      ["The Red House", "crew", false, true],
+    ]);
+  });
+});
+
+describe("headshot", () => {
+  test("a house sheet shows its right 38% at full height, face centred", () => {
+    expect(headshotView(false)).toEqual({ crop: true, sizePercent: 263.16, position: "100% 50%", aspect: "1021 / 1520" });
+  });
+  test("a group sheet has no headshot panel, so the whole line-up shows", () => {
+    expect(headshotView(true)).toEqual({ crop: false, sizePercent: 100, position: "50% 50%", aspect: "2688 / 1520" });
+  });
+  test("a sheet that is not 2688×1520 is flagged", () => {
+    expect(sheetSizeProblem(2688, 1520)).toBeNull();
+    expect(sheetSizeProblem(2688, 1512)).toBe("This sheet is 2688×1512, not the house 2688×1520, so the headshot crop may be off.");
+  });
+});
+
+describe("pending reviews", () => {
+  test("unapproved sheets and plates and unreviewed other references wait for review", () => {
+    const pending = pendingReviews(project);
+    expect(pending.map((p) => [p.kind, p.referenceId, p.label, p.reviewed])).toEqual([
+      ["sheet", "crew", "The Red House: Look l2", false],
+      ["plate", "roof", "Garage Roof", true],
+      ["keyframe", "key", "Keyframe: the touch", false],
+      ["keyframe", "moodboard", "moodboard", false],
+    ]);
+  });
+  test("approved items and reviewed keyframes no longer wait", () => {
+    const done = {
+      ...project,
+      characters: project.characters.map((c) => ({ ...c, looks: c.looks.map((l) => ({ ...l, approved: true })) })),
+      locations: project.locations.map((l) => ({ ...l, approved: true })),
+      reviewedReferenceIds: ["key", "moodboard"],
+    };
+    expect(pendingReviews(done)).toEqual([]);
+  });
+  test("projects saved before reviews existed load with nothing reviewed", () => {
+    const { reviewedReferenceIds: _, ...legacy } = project;
+    expect(pendingReviews(legacy).every((p) => !p.reviewed)).toBe(true);
+  });
+});

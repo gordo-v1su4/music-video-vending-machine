@@ -216,6 +216,11 @@ export interface components {
             /** @enum {string} */
             type: "removeReference";
         } | {
+            /** Format: uuid */
+            referenceId: string;
+            /** @enum {string} */
+            type: "reviewReference";
+        } | {
             characters: components["schemas"]["Character"][];
             /** @enum {string} */
             type: "setCharacters";
@@ -473,6 +478,11 @@ export interface components {
             name: string;
             productionApproval?: null | components["schemas"]["Approval"];
             references: components["schemas"]["Reference"][];
+            /**
+             * @description References the owner has opened at full size in the app. A sheet or plate is approved
+             *     only after this review; it records looking, and is not part of what production approves.
+             */
+            reviewedReferenceIds?: string[];
             /** Format: int64 */
             revision: number;
             revisions: components["schemas"]["EditRevision"][];

@@ -44,7 +44,7 @@
   {#if pilotCut.error}<p class="note error" role="alert">{pilotCut.error}</p>{/if}
   {#if pilotCut.unavailable}
     <p class="note">
-      The local review server isn't running, so the pilot cut can't load. Start
+      Not connected: the local review server isn't running, so the pilot cut can't load. Start
       <code>python -m scripts.mvvm_gen.review_server &lt;plan&gt;</code> and reopen this tab.
     </p>
   {:else if cut}

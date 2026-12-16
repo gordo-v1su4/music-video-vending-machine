@@ -3,6 +3,8 @@
   import type { Project } from "./api";
   import { lookReadiness, type Character, type Look } from "./looks";
   import { locationReadiness, withEdit, type Location } from "./locations";
+  import { Autosave, rebase, type AutosaveStatus } from "./autosave";
+  import { untrack } from "svelte";
 
   type ProjectAction = components["schemas"]["Action"];
   let {
@@ -10,21 +12,56 @@
     urls,
     disabled,
     act,
+    autosave,
   }: {
     project: Project;
     urls: Record<string, string>;
     disabled: boolean;
     act: (value: ProjectAction, message: string) => Promise<void>;
+    /** Saves without blocking the form; throws when the change is refused. */
+    autosave: (value: ProjectAction) => Promise<void>;
   } = $props();
 
-  // Drafts follow the saved project; every save replaces them with the server's answer.
+  // Drafts follow the saved project and save themselves shortly after each change.
+  // Edits typed while a save is in flight are kept (rebase) and saved next.
   let characters = $state<Character[]>([]);
   let locations = $state<Location[]>([]);
-  $effect(() => {
-    void project.revision;
-    characters = structuredClone($state.snapshot(project.characters ?? []) as Character[]);
-    locations = structuredClone($state.snapshot(project.locations ?? []) as Location[]);
+  let charactersBase: Character[] = [];
+  let locationsBase: Location[] = [];
+  let characterSave = $state<{ status: AutosaveStatus; message: string }>({ status: "saved", message: "" });
+  let locationSave = $state<{ status: AutosaveStatus; message: string }>({ status: "saved", message: "" });
+  const characterSaver = new Autosave(() => autosave({ type: "setCharacters", characters: $state.snapshot(characters) as Character[] }), {
+    onchange: (s) => (characterSave = s),
   });
+  const locationSaver = new Autosave(() => autosave({ type: "setLocations", locations: $state.snapshot(locations) as Location[] }), {
+    onchange: (s) => (locationSave = s),
+  });
+  $effect(() => {
+    const next = structuredClone($state.snapshot(project.characters ?? []) as Character[]);
+    untrack(() => {
+      characters = rebase($state.snapshot(characters) as Character[], charactersBase, next);
+      charactersBase = next;
+      characterSaver.reset(JSON.stringify(next));
+    });
+  });
+  $effect(() => {
+    const next = structuredClone($state.snapshot(project.locations ?? []) as Location[]);
+    untrack(() => {
+      locations = rebase($state.snapshot(locations) as Location[], locationsBase, next);
+      locationsBase = next;
+      locationSaver.reset(JSON.stringify(next));
+    });
+  });
+  $effect(() => {
+    const key = JSON.stringify(characters);
+    untrack(() => characterSaver.change(key));
+  });
+  $effect(() => {
+    const key = JSON.stringify(locations);
+    untrack(() => locationSaver.change(key));
+  });
+  const reviewed = $derived(new Set(project.reviewedReferenceIds ?? []));
+  const allSeen = (ids: string[]) => ids.length > 0 && ids.every((id) => reviewed.has(id));
   const charactersDirty = $derived(JSON.stringify(characters) !== JSON.stringify(project.characters ?? []));
   const locationsDirty = $derived(JSON.stringify(locations) !== JSON.stringify(project.locations ?? []));
 
@@ -66,6 +103,15 @@
   }
 </script>
 
+{#snippet saveState(state: { status: AutosaveStatus; message: string }, retry: () => void)}
+  <div class="save-row">
+    <span class="save-state {state.status}" role="status" aria-live="polite" title={state.message || undefined}
+      >{state.status === "saving" ? "Saving…" : state.status === "pending" ? "Unsaved changes…" : state.status === "failed" ? `Not saved: ${state.message}` : "All changes saved"}</span
+    >
+    {#if state.status === "failed"}<button class="quiet" type="button" {disabled} onclick={retry}>Try again</button>{/if}
+  </div>
+{/snippet}
+
 {#snippet picker(selected: string[], label: string, onpick: (id: string) => void)}
   <div class="picker" role="group" aria-label={label}>
     {#each project.references as r (r.id)}
@@ -92,7 +138,7 @@
       <h2 id="characters-heading">Characters</h2>
       <p class="subtle">Each Look's Character sheet must be approved before production.</p>
     </div>
-    <button class="primary" disabled={disabled || !charactersDirty} onclick={() => act({ type: "setCharacters", characters }, "Characters saved.")}>Save Characters</button>
+    {@render saveState(characterSave, () => characterSaver.flush(JSON.stringify(characters)))}
   </div>
 
   {#each characters as character, ci (character.id)}
@@ -116,9 +162,9 @@
           {@render picker(look.sheetReferenceIds, `${look.name} Character sheet`, (id) => editLook(ci, li, { sheetReferenceIds: toggle(look.sheetReferenceIds, id) }))}
           <div class="approve-row">
             <button
-              disabled={disabled || charactersDirty || !!ready || saved?.approved || !saved}
+              disabled={disabled || charactersDirty || !!ready || saved?.approved || !saved || !allSeen(look.sheetReferenceIds)}
               onclick={() => act({ type: "approveLook", lookId: look.id }, `${character.name}: ${look.name} sheet approved.`)}>Approve sheet</button>
-            <span class="subtle">{charactersDirty ? "Save Characters before approving." : (ready ?? (saved?.approved ? "Approved for production." : "Ready for your approval."))}</span>
+            <span class="subtle">{charactersDirty ? "Saving your changes first…" : (ready ?? (saved?.approved ? "Approved for production." : !allSeen(look.sheetReferenceIds) ? "Open the sheet at full size above before approving." : "Seen at full size. Ready for your approval."))}</span>
           </div>
         </div>
       {/each}
@@ -146,7 +192,7 @@
       <h2 id="locations-heading">Locations</h2>
       <p class="subtle">A Location plate keeps layout, materials and light stable. Approve each before production.</p>
     </div>
-    <button class="primary" disabled={disabled || !locationsDirty} onclick={() => act({ type: "setLocations", locations }, "Locations saved.")}>Save Locations</button>
+    {@render saveState(locationSave, () => locationSaver.flush(JSON.stringify(locations)))}
   </div>
 
   {#each locations as location, i (location.id)}
@@ -161,9 +207,9 @@
       {@render picker(location.plateReferenceIds, `${location.name} Location plate`, (id) => editLocation(i, { plateReferenceIds: toggle(location.plateReferenceIds, id) }))}
       <div class="approve-row">
         <button
-          disabled={disabled || locationsDirty || !!ready || saved?.approved || !saved}
+          disabled={disabled || locationsDirty || !!ready || saved?.approved || !saved || !allSeen(location.plateReferenceIds)}
           onclick={() => act({ type: "approveLocation", locationId: location.id }, `${location.name} plate approved.`)}>Approve plate</button>
-        <span class="subtle">{locationsDirty ? "Save Locations before approving." : (ready ?? (saved?.approved ? "Approved for production." : "Ready for your approval."))}</span>
+        <span class="subtle">{locationsDirty ? "Saving your changes first…" : (ready ?? (saved?.approved ? "Approved for production." : !allSeen(location.plateReferenceIds) ? "Open the plate at full size above before approving." : "Seen at full size. Ready for your approval."))}</span>
       </div>
     </article>
   {/each}
@@ -196,4 +242,5 @@
   .approve-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
   .add { display: grid; gap: 4px; }
   .add button { justify-self: start; }
+  .save-row { display: flex; align-items: center; gap: 10px; }
 </style>
