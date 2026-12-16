@@ -53,3 +53,7 @@ Project: "OTR — Romeo & Juliet (future)", revision 73 at the end of this slice
 
 - Opening a project downloads every WAV first; the app shows "Saving…" for about 40 s.
 - The app has nowhere to record a treatment approval.
+
+## The Prince (2026-12-15)
+
+New Character from the owner's ram-lounge still: the Prince (Escalus), ruler above both houses. Face lock on GPT Image 2.6 (job 357e8eab), then a house sheet with `house-character-sheet-v1` (job c6b3b238), prompt in `prompts/prince-house-sheet-v1.md`. Owner approved it as generated, with two known misses: the front view is cut at the jaw rather than mid-neck, and the coat has notch lapels instead of a shawl collar. Added as an exact reference with the Look "Black coat" and approved in the app (revision 115). Screenshot of the sheet: `15-prince-house-sheet.jpg`.

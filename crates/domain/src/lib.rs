@@ -87,6 +87,46 @@ pub struct Location {
     pub plate_reference_ids: Vec<Uuid>,
     pub approved: bool,
 }
+/// One shot's place in the edit, in song time.
+#[derive(Clone, Debug, Serialize, Deserialize, ToSchema, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CutSlot {
+    pub start_ms: u64,
+    pub end_ms: u64,
+}
+/// Where the edit cuts, from the song's cut map at the owner's density. Video prompts and the
+/// edit take their shot timings from it.
+#[derive(Clone, Debug, Serialize, Deserialize, ToSchema, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CutPlan {
+    /// 10 (sparse, long shots) to 100 (dense, fast cutting).
+    pub density_percent: u8,
+    /// Consecutive shots covering the whole song.
+    pub slots: Vec<CutSlot>,
+}
+/// One still of a storyboard, with the action it shows.
+#[derive(Clone, Debug, Serialize, Deserialize, ToSchema, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StoryboardFrame {
+    pub id: Uuid,
+    pub asset_id: Uuid,
+    /// The action the frame shows.
+    pub caption: String,
+    /// The owner's note on this frame.
+    #[serde(default)]
+    pub comment: String,
+}
+/// A board of stills for one story section, for the owner's check only: never sent to a model.
+/// Approval is the lock: an approved board keeps its frames until it is unlocked.
+#[derive(Clone, Debug, Serialize, Deserialize, ToSchema, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Storyboard {
+    pub section_id: Uuid,
+    /// Grid columns, 2 to 4; frames read left to right, top to bottom.
+    pub columns: u8,
+    pub frames: Vec<StoryboardFrame>,
+    pub approved: bool,
+}
 /// The Looks planned for one timed story section; empty means intentionally no Character.
 #[derive(Clone, Debug, Serialize, Deserialize, ToSchema, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -171,6 +211,10 @@ pub struct Project {
     pub look_assignments: Vec<LookAssignment>,
     #[serde(default)]
     pub locations: Vec<Location>,
+    #[serde(default)]
+    pub storyboards: Vec<Storyboard>,
+    #[serde(default)]
+    pub cut_plan: Option<CutPlan>,
     pub breaks: Vec<AudioBreak>,
     pub shots: Vec<Shot>,
     pub revisions: Vec<EditRevision>,
@@ -238,6 +282,19 @@ pub enum Action {
         #[serde(rename = "locationId")]
         location_id: Uuid,
     },
+    /// Replace one section's storyboard.
+    SetStoryboard {
+        storyboard: Storyboard,
+    },
+    ApproveStoryboard {
+        #[serde(rename = "sectionId")]
+        section_id: Uuid,
+    },
+    /// Save where the edit cuts.
+    SetCutPlan {
+        #[serde(rename = "cutPlan")]
+        cut_plan: CutPlan,
+    },
     SetBreaks {
         breaks: Vec<AudioBreak>,
     },
@@ -290,6 +347,8 @@ impl Project {
             characters: vec![],
             look_assignments: vec![],
             locations: vec![],
+            storyboards: vec![],
+            cut_plan: None,
             breaks: vec![],
             shots: vec![],
             revisions: vec![],
@@ -317,6 +376,14 @@ impl Project {
         // Likewise for projects created before Locations were modeled.
         if !self.locations.is_empty() {
             content["locations"] = serde_json::json!(self.locations);
+        }
+        // Likewise for projects created before storyboards were modeled.
+        if !self.storyboards.is_empty() {
+            content["storyboards"] = serde_json::json!(self.storyboards);
+        }
+        // Likewise for projects created before cut timing was saved.
+        if let Some(plan) = &self.cut_plan {
+            content["cutPlan"] = serde_json::json!(plan);
         }
         format!("{:x}", Sha256::digest(content.to_string().as_bytes()))
     }
@@ -383,6 +450,8 @@ impl Project {
                 }
                 self.sections.clear();
                 self.look_assignments.clear();
+                self.storyboards.clear();
+                self.cut_plan = None;
                 self.breaks.clear();
                 self.shots.clear();
             }
@@ -402,6 +471,8 @@ impl Project {
                 // Surviving sections keep their Looks; new sections need an explicit assignment.
                 self.look_assignments
                     .retain(|a| sections.iter().any(|s| s.id == a.section_id));
+                self.storyboards
+                    .retain(|b| sections.iter().any(|s| s.id == b.section_id));
                 self.sections = sections;
             }
             Action::AddReference { reference } => {
@@ -505,6 +576,83 @@ impl Project {
                 )?;
                 location.approved = true;
             }
+            Action::SetStoryboard { storyboard } => {
+                require(
+                    self.sections.iter().any(|s| s.id == storyboard.section_id),
+                    "Unknown section for this storyboard.",
+                )?;
+                require(
+                    (2..=4).contains(&storyboard.columns),
+                    "A storyboard layout has 2 to 4 columns.",
+                )?;
+                require(
+                    storyboard.frames.len() <= 16,
+                    "A storyboard holds at most 16 frames.",
+                )?;
+                require(
+                    storyboard
+                        .frames
+                        .iter()
+                        .all(|f| f.caption.len() <= 500 && f.comment.len() <= 2000),
+                    "A frame caption is at most 500 characters and a comment 2,000.",
+                )?;
+                require(
+                    storyboard
+                        .frames
+                        .iter()
+                        .map(|f| f.id)
+                        .collect::<HashSet<_>>()
+                        .len()
+                        == storyboard.frames.len(),
+                    "Duplicate storyboard frame ID.",
+                )?;
+                // Approval cannot be written directly: only an unchanged approved board keeps it.
+                require(
+                    !storyboard.approved || self.storyboards.contains(&storyboard),
+                    "A new or changed storyboard needs its own approval.",
+                )?;
+                self.storyboards
+                    .retain(|b| b.section_id != storyboard.section_id);
+                self.storyboards.push(storyboard);
+            }
+            Action::ApproveStoryboard { section_id } => {
+                let board = self
+                    .storyboards
+                    .iter_mut()
+                    .find(|b| b.section_id == section_id)
+                    .ok_or_else(|| {
+                        DomainError::Invalid("No storyboard for this section.".into())
+                    })?;
+                require(
+                    !board.frames.is_empty(),
+                    "Add frames before locking the storyboard.",
+                )?;
+                board.approved = true;
+            }
+            Action::SetCutPlan { cut_plan } => {
+                require(
+                    (10..=100).contains(&cut_plan.density_percent),
+                    "Cut density must be between 10 and 100 percent.",
+                )?;
+                require(
+                    !cut_plan.slots.is_empty() && cut_plan.slots.len() <= 3000,
+                    "A cut plan holds 1 to 3,000 shots.",
+                )?;
+                require(
+                    cut_plan.slots.iter().all(|s| s.end_ms >= s.start_ms + 200),
+                    "Every shot must last at least 200 ms.",
+                )?;
+                require(
+                    cut_plan.slots.first().unwrap().start_ms == 0
+                        && cut_plan.slots.last().unwrap().end_ms == self.duration_ms()
+                        && cut_plan
+                            .slots
+                            .windows(2)
+                            .all(|w| w[0].end_ms == w[1].start_ms),
+                    "Cut timing must cover the whole song with no gaps.",
+                )?;
+                self.cut_plan = Some(cut_plan);
+            }
             Action::SetBreaks { breaks } => {
                 validate_breaks(&breaks, self.duration_ms())?;
                 self.breaks = breaks;
@@ -537,6 +685,16 @@ impl Project {
                 require(
                     self.locations.iter().all(|l| l.approved),
                     "Every Location plate must be approved.",
+                )?;
+                // Once storyboarding starts, every section needs an approved board.
+                require(
+                    self.storyboards.is_empty()
+                        || self.sections.iter().all(|s| {
+                            self.storyboards
+                                .iter()
+                                .any(|b| b.section_id == s.id && b.approved)
+                        }),
+                    "Every section needs an approved storyboard.",
                 )?;
                 require(
                     local_attempts_per_shot == 3,
