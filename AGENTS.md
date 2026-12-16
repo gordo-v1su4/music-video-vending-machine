@@ -42,6 +42,10 @@ no API key, $0).
 
 Backend and hosting URLs (Convex, RustFS, Essentia, private HTTPS edges) come from environment variables and `.env.local`; never hardcode or commit them.
 
+## Checks before pushing
+
+`scripts/verify.sh` runs CI's rust, contract and web checks locally. The `.githooks/pre-push` hook runs it on every push once enabled with `git config core.hooksPath .githooks` (once per clone).
+
 ## UI design and verification
 
 Use the project-local [Impeccable skill](.agents/skills/impeccable/SKILL.md) for UI design, refinement and testing, as requested by the user. Preserve the approved product requirements in `docs/PRD.md`. Dark mode is the user-confirmed default; verify text contrast, keyboard focus, disabled states and responsive layouts in that theme. Apply the Svelte skill alongside Impeccable for component changes.
