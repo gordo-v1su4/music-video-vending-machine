@@ -464,9 +464,11 @@ nav button.active .nav-glyph { color: var(--accent-strong); }
 }
 
 /* Story: logline on top, treatment folds away */
-.story-canvas .logline-paper { padding: 16px 24px 12px; margin-bottom: 12px; }
-.logline-label { font-size: 13px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-2, #d4d4d8); }
-.treatment-paper textarea.logline { min-height: 0; padding: 8px 0 4px; font-size: 17px; line-height: 1.5; font-weight: 500; resize: none; }
+.logline-row { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; padding: 0 4px; }
+.logline-label { flex: none; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-3, #a1a1aa); }
+.logline-row input.logline { flex: 1; min-width: 0; height: 36px; padding: 0 12px; font-size: 14px; background: #202023; border: 1px solid #3f3f46; border-radius: 8px; color: #f4f4f5; }
+.logline-row input.logline:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.logline-row .subtle { flex: none; font-size: 12px; }
 .treatment-drawer { padding-top: 14px; padding-bottom: 14px; }
 .treatment-drawer > summary { list-style: none; cursor: pointer; min-height: 32px; border-radius: 6px; }
 .treatment-drawer > summary::-webkit-details-marker { display: none; }

@@ -476,7 +476,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             locations?: components["schemas"]["Location"][];
-            /** @description One or two sentences that sum up the film; shown above the treatment. */
+            /** @description One sentence that sums up the film; shown above the treatment. */
             logline?: string;
             lookAssignments?: components["schemas"]["LookAssignment"][];
             lyrics?: null | components["schemas"]["LyricsContext"];

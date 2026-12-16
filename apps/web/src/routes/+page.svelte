@@ -781,19 +781,18 @@
           {/if}
           {#if view === "Story"}
             <div class="story-canvas">
-              <article class="treatment-paper logline-paper">
-                <div class="paper-heading">
-                  <label class="logline-label" for="logline">Logline</label>
-                  <span class="subtle">{logline.length} / 300</span>
-                </div>
-                <textarea
+              <div class="logline-row">
+                <label class="logline-label" for="logline">Logline</label>
+                <input
                   id="logline"
                   class="logline"
                   bind:value={logline}
-                  maxlength="300"
-                  rows="2"
-                  placeholder="The film in one or two sentences: who, what they want, what stands in the way."></textarea>
-              </article>
+                  maxlength="200"
+                  autocomplete="off"
+                  placeholder="The film in one sentence."
+                />
+                {#if logline.length > 160}<span class="subtle">{logline.length} / 200</span>{/if}
+              </div>
               <details class="treatment-paper treatment-drawer" bind:open={treatmentOpen}>
                 <summary class="paper-heading">
                   <span class="paper-icon" aria-hidden="true"

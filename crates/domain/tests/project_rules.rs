@@ -1176,9 +1176,9 @@ fn logline_is_saved_short_and_part_of_the_approved_story() {
         err(
             &p,
             Action::SetLogline {
-                text: "x".repeat(301)
+                text: "x".repeat(201)
             }
         ),
-        "Keep the logline to one or two sentences (300 characters)."
+        "Keep the logline to one sentence (200 characters)."
     );
 }

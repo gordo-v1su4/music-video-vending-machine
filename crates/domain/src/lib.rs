@@ -200,7 +200,7 @@ pub struct Project {
     pub name: String,
     pub revision: u64,
     pub master: Option<Master>,
-    /// One or two sentences that sum up the film; shown above the treatment.
+    /// One sentence that sums up the film; shown above the treatment.
     #[serde(default)]
     pub logline: String,
     pub treatment: String,
@@ -447,8 +447,8 @@ impl Project {
             }
             Action::SetLogline { text } => {
                 require(
-                    text.chars().count() <= 300,
-                    "Keep the logline to one or two sentences (300 characters).",
+                    text.chars().count() <= 200,
+                    "Keep the logline to one sentence (200 characters).",
                 )?;
                 self.logline = text;
             }
