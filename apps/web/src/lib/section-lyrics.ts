@@ -19,3 +19,30 @@ export function extractLyricReference(text: string) {
   const lyrics = text.includes(marker) ? text.slice(text.indexOf(marker) + marker.length).split('Cover Art URL:')[0] : text;
   return lyrics.trim();
 }
+
+type LyricFix = { startMs: number; text: string; assetId?: string };
+
+/** The transcript with the owner's fixes: each fixed line's text, and its words spread evenly over the line's time. */
+export function applyLyricEdits(transcript: Transcript | null | undefined, edits: LyricFix[]): Transcript | null {
+  if (!transcript) return null;
+  if (!edits.length) return transcript;
+  const byStart = new Map(edits.map((e) => [e.startMs, e.text]));
+  let words = transcript.words ?? [];
+  const chunks = transcript.chunks.map((chunk) => {
+    const text = byStart.get(chunk.startMs);
+    if (text === undefined) return chunk;
+    const tokens = text.split(/\s+/).filter(Boolean);
+    const span = Math.max(1, chunk.endMs - chunk.startMs);
+    const step = span / Math.max(1, tokens.length);
+    const fixed = tokens.map((token, i) => ({
+      startMs: Math.round(chunk.startMs + i * step),
+      endMs: Math.round(chunk.startMs + (i + 1) * step) - 1,
+      text: token,
+      confidence: 1,
+    }));
+    words = [...words.filter((w) => w.startMs < chunk.startMs || w.startMs >= chunk.endMs), ...fixed];
+    return { ...chunk, text, confidence: 1 };
+  });
+  words = [...words].sort((a, b) => a.startMs - b.startMs);
+  return { ...transcript, chunks, words, transcript: chunks.map((c) => c.text).join(" "), wordCount: words.length };
+}

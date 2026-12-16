@@ -200,9 +200,18 @@ pub struct Project {
     pub name: String,
     pub revision: u64,
     pub master: Option<Master>,
+    /// One sentence that sums up the film; shown above the treatment.
+    #[serde(default)]
+    pub logline: String,
     pub treatment: String,
     #[serde(default)]
     pub lyrics: Option<LyricsContext>,
+    /// Corrections to transcribed lyric lines. Not part of the approval fingerprint: fixing a word is not a story change.
+    #[serde(default)]
+    pub lyric_edits: Vec<LyricEdit>,
+    /// Automatic transcript cues (summary, topics, intent, sentiment) the owner crossed out as wrong; they are not used.
+    #[serde(default)]
+    pub crossed_cues: Vec<CrossedCue>,
     pub sections: Vec<Section>,
     pub references: Vec<Reference>,
     #[serde(default)]
@@ -215,6 +224,10 @@ pub struct Project {
     pub storyboards: Vec<Storyboard>,
     #[serde(default)]
     pub cut_plan: Option<CutPlan>,
+    /// References the owner has opened at full size in the app. A sheet or plate is approved
+    /// only after this review; it records looking, and is not part of what production approves.
+    #[serde(default)]
+    pub reviewed_reference_ids: Vec<Uuid>,
     pub breaks: Vec<AudioBreak>,
     pub shots: Vec<Shot>,
     pub revisions: Vec<EditRevision>,
@@ -222,6 +235,33 @@ pub struct Project {
     pub production_approval: Option<Approval>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+}
+
+/// One of the automatic cues a transcript comes with.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, ToSchema, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum TranscriptCue {
+    Summary,
+    Topics,
+    Intent,
+    Sentiment,
+}
+
+/// A transcript cue the owner crossed out for one audio file.
+#[derive(Clone, Debug, Serialize, Deserialize, ToSchema, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CrossedCue {
+    pub asset_id: Uuid,
+    pub cue: TranscriptCue,
+}
+
+/// The owner's fix for one misheard line of a transcript: the line that starts at `start_ms` in that audio.
+#[derive(Clone, Debug, Serialize, Deserialize, ToSchema, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LyricEdit {
+    pub asset_id: Uuid,
+    pub start_ms: u64,
+    pub text: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
@@ -244,8 +284,26 @@ pub enum Action {
     SetTreatment {
         text: String,
     },
+    SetLogline {
+        text: String,
+    },
     SetLyrics {
         lyrics: Option<LyricsContext>,
+    },
+    /// Mark one of an audio file's automatic transcript cues as wrong (or take that back).
+    CrossOutCue {
+        #[serde(rename = "assetId")]
+        asset_id: Uuid,
+        cue: TranscriptCue,
+        crossed: bool,
+    },
+    /// Fix one transcribed lyric line; empty text goes back to what was heard.
+    SetLyricLine {
+        #[serde(rename = "assetId")]
+        asset_id: Uuid,
+        #[serde(rename = "startMs")]
+        start_ms: u64,
+        text: String,
     },
     SetMaster {
         #[serde(rename = "assetId")]
@@ -262,6 +320,11 @@ pub enum Action {
     },
     /// Drop a reference no Character sheet or Location plate still lists.
     RemoveReference {
+        #[serde(rename = "referenceId")]
+        reference_id: Uuid,
+    },
+    /// Record that the owner opened this reference at full size in the app.
+    ReviewReference {
         #[serde(rename = "referenceId")]
         reference_id: Uuid,
     },
@@ -340,6 +403,9 @@ impl Project {
             name: name.trim().into(),
             revision: 0,
             master: None,
+            logline: String::new(),
+            lyric_edits: Vec::new(),
+            crossed_cues: Vec::new(),
             treatment: String::new(),
             lyrics: None,
             sections: vec![],
@@ -349,6 +415,7 @@ impl Project {
             locations: vec![],
             storyboards: vec![],
             cut_plan: None,
+            reviewed_reference_ids: vec![],
             breaks: vec![],
             shots: vec![],
             revisions: vec![],
@@ -364,6 +431,10 @@ impl Project {
     pub fn approval_fingerprint(&self) -> String {
         let mut content = serde_json::json!({"master":self.master,"treatment":self.treatment,
             "sections":self.sections,"references":self.references,"breaks":self.breaks,"route":"local"});
+        // An empty logline leaves older approvals as they were.
+        if !self.logline.is_empty() {
+            content["logline"] = serde_json::json!(self.logline);
+        }
         // Preserve existing approvals for projects created before lyric context existed.
         if let Some(lyrics) = &self.lyrics {
             content["lyrics"] = serde_json::json!(lyrics);
@@ -387,6 +458,13 @@ impl Project {
         }
         format!("{:x}", Sha256::digest(content.to_string().as_bytes()))
     }
+    /// Whether the owner crossed out this cue of this audio file's transcript.
+    pub fn is_crossed(&self, asset_id: Uuid, cue: TranscriptCue) -> bool {
+        self.crossed_cues
+            .iter()
+            .any(|c| c.asset_id == asset_id && c.cue == cue)
+    }
+
     pub fn production_approved(&self) -> bool {
         self.production_approval
             .as_ref()
@@ -411,6 +489,41 @@ impl Project {
     }
     fn apply_inner(&mut self, action: Action) -> Result<()> {
         match action {
+            Action::CrossOutCue {
+                asset_id,
+                cue,
+                crossed,
+            } => {
+                self.crossed_cues
+                    .retain(|c| !(c.asset_id == asset_id && c.cue == cue));
+                if crossed {
+                    self.crossed_cues.push(CrossedCue { asset_id, cue });
+                }
+            }
+            Action::SetLyricLine {
+                asset_id,
+                start_ms,
+                text,
+            } => {
+                let text = text.trim().to_string();
+                require(
+                    text.chars().count() <= 500,
+                    "A lyric line can be at most 500 characters.",
+                )?;
+                self.lyric_edits
+                    .retain(|e| !(e.asset_id == asset_id && e.start_ms == start_ms));
+                if !text.is_empty() {
+                    require(
+                        self.lyric_edits.len() < 2_000,
+                        "Too many lyric fixes on this project.",
+                    )?;
+                    self.lyric_edits.push(LyricEdit {
+                        asset_id,
+                        start_ms,
+                        text,
+                    });
+                }
+            }
             Action::SetLyrics { lyrics } => {
                 if let Some(value) = &lyrics {
                     require(
@@ -424,6 +537,13 @@ impl Project {
                 }
                 self.lyrics = lyrics;
             }
+            Action::SetLogline { text } => {
+                require(
+                    text.chars().count() <= 200,
+                    "Keep the logline to one sentence (200 characters).",
+                )?;
+                self.logline = text;
+            }
             Action::SetTreatment { text } => {
                 require(text.len() <= 100_000, "Treatment is too long.")?;
                 self.treatment = text;
@@ -436,10 +556,35 @@ impl Project {
                     duration_ms > 0 && duration_ms <= 3_600_000,
                     "Master must be between zero and one hour.",
                 )?;
+                // Picking the current song again is not a change.
+                if self
+                    .master
+                    .as_ref()
+                    .is_some_and(|m| m.asset_id == asset_id && m.duration_ms == duration_ms)
+                {
+                    return Ok(());
+                }
                 require(
                     self.active_revision_id.is_none() && self.revisions.is_empty(),
                     "Create a new project for a different master after editing has begun.",
                 )?;
+                // A new song clears the sections and their boards: never while a board is locked.
+                let locked: Vec<String> = self
+                    .sections
+                    .iter()
+                    .filter(|s| {
+                        self.storyboards
+                            .iter()
+                            .any(|b| b.section_id == s.id && b.approved)
+                    })
+                    .map(|s| format!("{} ({}–{})", s.name, clock(s.start_ms), clock(s.end_ms)))
+                    .collect();
+                if !locked.is_empty() {
+                    return Err(DomainError::Invalid(format!(
+                        "A different song would delete every section and the locked storyboards for {}. Unlock them on the Storyboard screen first, or keep this song.",
+                        locked.join(", ")
+                    )));
+                }
                 self.master = Some(Master {
                     asset_id,
                     duration_ms,
@@ -468,6 +613,25 @@ impl Project {
                     "Section restructuring after shot planning requires a new project in this foundation release.",
                 )?;
                 validate_sections(&sections, self.duration_ms())?;
+                // A section change never deletes a locked storyboard: the owner unlocks it first.
+                let lost: Vec<String> = self
+                    .sections
+                    .iter()
+                    .filter(|s| {
+                        !sections.iter().any(|n| n.id == s.id)
+                            && self
+                                .storyboards
+                                .iter()
+                                .any(|b| b.section_id == s.id && b.approved)
+                    })
+                    .map(|s| format!("{} ({}–{})", s.name, clock(s.start_ms), clock(s.end_ms)))
+                    .collect();
+                if !lost.is_empty() {
+                    return Err(DomainError::Invalid(format!(
+                        "This change would delete the locked storyboard for {}. Unlock it on the Storyboard screen, or keep that section.",
+                        lost.join(", ")
+                    )));
+                }
                 // Surviving sections keep their Looks; new sections need an explicit assignment.
                 self.look_assignments
                     .retain(|a| sections.iter().any(|s| s.id == a.section_id));
@@ -520,6 +684,16 @@ impl Project {
                     )));
                 }
                 self.references.retain(|r| r.id != reference_id);
+                self.reviewed_reference_ids.retain(|id| *id != reference_id);
+            }
+            Action::ReviewReference { reference_id } => {
+                require(
+                    self.references.iter().any(|r| r.id == reference_id),
+                    "Unknown reference.",
+                )?;
+                if !self.reviewed_reference_ids.contains(&reference_id) {
+                    self.reviewed_reference_ids.push(reference_id);
+                }
             }
             Action::SetCharacters { characters } => {
                 self.validate_characters(&characters)?;
@@ -527,6 +701,7 @@ impl Project {
             }
             Action::ApproveLook { look_id } => {
                 let references = &self.references;
+                let reviewed = &self.reviewed_reference_ids;
                 let look = self
                     .characters
                     .iter_mut()
@@ -545,6 +720,12 @@ impl Project {
                     }),
                     "A Look's Character sheet needs at least one exact-match reference.",
                 )?;
+                require(
+                    look.sheet_reference_ids
+                        .iter()
+                        .all(|id| reviewed.contains(id)),
+                    "Open the Character sheet at full size before approving it.",
+                )?;
                 look.approved = true;
             }
             Action::SetLookAssignments { assignments } => {
@@ -557,6 +738,7 @@ impl Project {
             }
             Action::ApproveLocation { location_id } => {
                 let references = &self.references;
+                let reviewed = &self.reviewed_reference_ids;
                 let location = self
                     .locations
                     .iter_mut()
@@ -573,6 +755,13 @@ impl Project {
                             .any(|r| r.id == *id && r.role == ReferenceRole::Exact)
                     }),
                     "A Location plate needs at least one exact-match reference.",
+                )?;
+                require(
+                    location
+                        .plate_reference_ids
+                        .iter()
+                        .all(|id| reviewed.contains(id)),
+                    "Open the Location plate at full size before approving it.",
                 )?;
                 location.approved = true;
             }
@@ -1018,6 +1207,11 @@ impl Project {
     }
 }
 
+/// Song time as m:ss, the way the app shows it.
+fn clock(ms: u64) -> String {
+    let s = ms / 1000;
+    format!("{}:{:02}", s / 60, s % 60)
+}
 fn validate_sections(sections: &[Section], duration: u64) -> Result<()> {
     require(sections.len() <= 200, "Section limit reached.")?;
     let mut ids = HashSet::new();

@@ -362,6 +362,9 @@ fn action_asset_ids(action: &Action) -> Vec<Uuid> {
             lyrics: Some(lyrics),
         } => lyrics.aligned_asset_id.into_iter().collect(),
         Action::SetMaster { asset_id, .. } => vec![*asset_id],
+        Action::SetLyricLine { asset_id, .. } | Action::CrossOutCue { asset_id, .. } => {
+            vec![*asset_id]
+        }
         Action::AddReference { reference } => vec![reference.asset_id],
         Action::SetStoryboard { storyboard } => {
             storyboard.frames.iter().map(|f| f.asset_id).collect()

@@ -189,9 +189,28 @@ export interface components {
             /** @enum {string} */
             type: "setTreatment";
         } | {
+            text: string;
+            /** @enum {string} */
+            type: "setLogline";
+        } | {
             lyrics?: null | components["schemas"]["LyricsContext"];
             /** @enum {string} */
             type: "setLyrics";
+        } | {
+            /** Format: uuid */
+            assetId: string;
+            crossed: boolean;
+            cue: components["schemas"]["TranscriptCue"];
+            /** @enum {string} */
+            type: "crossOutCue";
+        } | {
+            /** Format: uuid */
+            assetId: string;
+            /** Format: int64 */
+            startMs: number;
+            text: string;
+            /** @enum {string} */
+            type: "setLyricLine";
         } | {
             /** Format: uuid */
             assetId: string;
@@ -215,6 +234,11 @@ export interface components {
             referenceId: string;
             /** @enum {string} */
             type: "removeReference";
+        } | {
+            /** Format: uuid */
+            referenceId: string;
+            /** @enum {string} */
+            type: "reviewReference";
         } | {
             characters: components["schemas"]["Character"][];
             /** @enum {string} */
@@ -351,6 +375,12 @@ export interface components {
         CreateSession: {
             clientLabel: string;
         };
+        /** @description A transcript cue the owner crossed out for one audio file. */
+        CrossedCue: {
+            /** Format: uuid */
+            assetId: string;
+            cue: components["schemas"]["TranscriptCue"];
+        };
         /**
          * @description Where the edit cuts, from the song's cut map at the owner's density. Video prompts and the
          *     edit take their shot timings from it.
@@ -430,6 +460,14 @@ export interface components {
             startMs: number;
             text: string;
         };
+        /** @description The owner's fix for one misheard line of a transcript: the line that starts at `start_ms` in that audio. */
+        LyricEdit: {
+            /** Format: uuid */
+            assetId: string;
+            /** Format: int64 */
+            startMs: number;
+            text: string;
+        };
         LyricsContext: {
             /**
              * Format: uuid
@@ -463,16 +501,27 @@ export interface components {
             characters?: components["schemas"]["Character"][];
             /** Format: date-time */
             createdAt: string;
+            /** @description Automatic transcript cues (summary, topics, intent, sentiment) the owner crossed out as wrong; they are not used. */
+            crossedCues?: components["schemas"]["CrossedCue"][];
             cutPlan?: null | components["schemas"]["CutPlan"];
             /** Format: uuid */
             id: string;
             locations?: components["schemas"]["Location"][];
+            /** @description One sentence that sums up the film; shown above the treatment. */
+            logline?: string;
             lookAssignments?: components["schemas"]["LookAssignment"][];
+            /** @description Corrections to transcribed lyric lines. Not part of the approval fingerprint: fixing a word is not a story change. */
+            lyricEdits?: components["schemas"]["LyricEdit"][];
             lyrics?: null | components["schemas"]["LyricsContext"];
             master?: null | components["schemas"]["Master"];
             name: string;
             productionApproval?: null | components["schemas"]["Approval"];
             references: components["schemas"]["Reference"][];
+            /**
+             * @description References the owner has opened at full size in the app. A sheet or plate is approved
+             *     only after this review; it records looking, and is not part of what production approves.
+             */
+            reviewedReferenceIds?: string[];
             /** Format: int64 */
             revision: number;
             revisions: components["schemas"]["EditRevision"][];
@@ -615,6 +664,11 @@ export interface components {
             wordCount: number;
             words?: components["schemas"]["LyricChunk"][];
         };
+        /**
+         * @description One of the automatic cues a transcript comes with.
+         * @enum {string}
+         */
+        TranscriptCue: "summary" | "topics" | "intent" | "sentiment";
         TranscriptionJob: {
             /** Format: uuid */
             assetId: string;

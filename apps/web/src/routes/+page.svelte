@@ -9,7 +9,6 @@
     type ProjectAction,
     type Asset,
     type Section,
-    type Reference,
     type AudioBreak,
     type TranscriptionJob,
   } from "$lib/api";
@@ -22,10 +21,13 @@
   import SongAnalysis from "$lib/SongAnalysis.svelte";
   import ProcessingStack from "$lib/ProcessingStack.svelte";
   import LyricsAnalysis from "$lib/LyricsAnalysis.svelte";
-  import { sectionLyrics, extractLyricReference } from "$lib/section-lyrics";
+  import { sectionLyrics, applyLyricEdits, extractLyricReference } from "$lib/section-lyrics";
   import CastLocations from "$lib/CastLocations.svelte";
+  import ReferenceLibrary from "$lib/ReferenceLibrary.svelte";
+  import SectionImpactMap from "$lib/SectionImpactMap.svelte";
+  import { Autosave, rebase, type AutosaveStatus } from "$lib/autosave";
+  import { sectionChangeImpact } from "$lib/section-impact";
   import Storyboards from "$lib/Storyboards.svelte";
-  import { referenceUsers } from "$lib/references";
   import { time, videoPosition } from "$lib/timing";
   import { playbackIdentity } from "$lib/playback-identity";
   import "../app.css";
@@ -61,22 +63,11 @@
   let sessionError = $state("");
   let notice = $state("");
   let treatment = $state("");
+  let logline = $state("");
+  let treatmentOpen = $state(false);
   let lyrics = $state<Project['lyrics']>(null);
   let sections = $state<Section[]>([]);
   let audioBreaks = $state<AudioBreak[]>([]);
-  let referenceAsset = $state("");
-  let referenceName = $state("");
-  let confirmRemoveId = $state<string | null>(null);
-  let referenceUse = $derived(
-    Object.fromEntries(
-      (project?.references ?? []).map((r) => [
-        r.id,
-        project ? referenceUsers(r.id, project) : [],
-      ]),
-    ) as Record<string, string[]>,
-  );
-  let referenceRole = $state<Reference["role"]>("inspiration");
-  let referenceDescription = $state("");
   let videoMs = $state(0);
   let conflict = $state(false);
   const position = $derived(videoPosition(videoMs, project?.breaks ?? []));
@@ -88,7 +79,8 @@
   // Review opens on the first cut; the pilot cut also feeds the Preview panel.
   let reviewTab = $state<"cut" | "takes" | "revisions">("cut");
   $effect(() => {
-    if (project && (view === "Review" || !pilotCut.info)) void pilotCut.load();
+    // The local review server is optional: try it once, and again only when Review opens.
+    if (project && (view === "Review" || (!pilotCut.info && !pilotCut.unavailable && !pilotCut.loading))) void pilotCut.load();
   });
   // Collapsible right inspector; remembered per browser.
   let sidebarCollapsed = $state(
@@ -118,12 +110,15 @@
     project?.revisions.filter((r) => r.status === "candidate").length ?? 0,
   );
   const lyricAsset = $derived(songAssets.find(a => a.id === vocalSourceId) ?? masterAsset);
+  // The owner's fixes to misheard lines, for the audio the transcript came from.
+  const lyricFixes = $derived((project?.lyricEdits ?? []).filter((e) => e.assetId === transcriptSource));
   const alignedTranscript = $derived(transcriptSource === lyricAsset?.id &&
     (transcriptSource === masterAsset?.id || lyrics?.alignedAssetId === transcriptSource) &&
-    transcript?.durationMs === project?.master?.durationMs ? transcript : null);
+    transcript?.durationMs === project?.master?.durationMs ? applyLyricEdits(transcript, lyricFixes) : null);
   const dirty = $derived(
     !!project &&
       (treatment !== project.treatment ||
+        logline !== (project.logline ?? "") ||
         JSON.stringify(lyrics ?? null) !== JSON.stringify(project.lyrics ?? null) ||
         JSON.stringify(sections) !== JSON.stringify(project.sections) ||
         JSON.stringify(audioBreaks) !== JSON.stringify(project.breaks)),
@@ -283,6 +278,8 @@
   function adopt(saved: Project) {
     replaceProject(saved);
     treatment = saved.treatment;
+    logline = saved.logline ?? "";
+    treatmentOpen = !saved.treatment.trim();
     lyrics = saved.lyrics ? { ...saved.lyrics } : null;
     sections = saved.sections.map((s) => ({ ...s }));
     audioBreaks = saved.breaks.map((b) => ({ ...b }));
@@ -349,42 +346,83 @@
     message = "Saved to your project.",
   ) {
     if (!project) return;
+    // Through the same queue as autosave, keeping any story draft that is still being saved.
     await perform(async () => {
-      if (project) adopt(await api.action(project, value));
+      await autosaveAction(value);
       notice = message;
     });
   }
-  async function saveStory() {
-    if (!project) return;
-    await perform(async () => {
-      if (!project) return;
-      // Keep local drafts through sequential revision-aware saves and partial failures.
-      let saved = project;
-      if (JSON.stringify(lyrics ?? null) !== JSON.stringify(saved.lyrics ?? null)) {
-        saved = await api.action(saved, { type: 'setLyrics', lyrics: lyrics ?? null });
-        replaceProject(saved);
+  /**
+   * Autosave path: no busy flag (fields stay usable), one save at a time across the app,
+   * and edits typed while a save is in flight survive it. Errors are thrown to the caller.
+   */
+  let saveChain: Promise<unknown> = Promise.resolve();
+  function quietly<T>(work: () => Promise<T>): Promise<T> {
+    const run = saveChain.then(async () => {
+      if (!serverAvailable || connecting) throw new Error("Not connected. Your changes stay in this window until the studio reconnects.");
+      try {
+        return await work();
+      } catch (e) {
+        report(e);
+        throw e;
       }
-      if (treatment !== saved.treatment) {
-        saved = await api.action(saved, {
-          type: "setTreatment",
-          text: treatment,
-        });
-        replaceProject(saved);
-      }
-      if (JSON.stringify(sections) !== JSON.stringify(saved.sections)) {
-        saved = await api.action(saved, { type: "setSections", sections });
-        replaceProject(saved);
-      }
-      if (JSON.stringify(audioBreaks) !== JSON.stringify(saved.breaks)) {
-        saved = await api.action(saved, {
-          type: "setBreaks",
-          breaks: audioBreaks,
-        });
-        replaceProject(saved);
-      }
-      adopt(saved);
-      notice = "Story saved. Production approval reflects the saved inputs.";
     });
+    saveChain = run.catch(() => {});
+    return run;
+  }
+  function rebaseStory(before: Project, saved: Project) {
+    replaceProject(saved);
+    treatment = rebase(treatment, before.treatment, saved.treatment);
+    logline = rebase(logline, before.logline ?? "", saved.logline ?? "");
+    lyrics = rebase(lyrics ?? null, before.lyrics ?? null, saved.lyrics ?? null);
+    sections = rebase(sections, before.sections, saved.sections).map((s) => ({ ...s }));
+    audioBreaks = rebase(audioBreaks, before.breaks, saved.breaks).map((b) => ({ ...b }));
+    projects = [...projects.filter((p) => p.id !== saved.id), saved];
+  }
+  async function autosaveAction(value: ProjectAction) {
+    await quietly(async () => {
+      if (!project) return;
+      const before = project;
+      rebaseStory(before, await api.action(before, value));
+    });
+  }
+  async function saveStory() {
+    await quietly(async () => {
+      if (!project) return;
+      // Sequential revision-aware saves; each one keeps drafts typed in the meantime.
+      const draft = { logline, treatment, lyrics: lyrics ?? null, sections: $state.snapshot(sections), breaks: $state.snapshot(audioBreaks) };
+      const steps: ProjectAction[] = [];
+      if (JSON.stringify(draft.lyrics) !== JSON.stringify(project.lyrics ?? null)) steps.push({ type: "setLyrics", lyrics: draft.lyrics });
+      if (draft.logline !== (project.logline ?? "")) steps.push({ type: "setLogline", text: draft.logline });
+      if (draft.treatment !== project.treatment) steps.push({ type: "setTreatment", text: draft.treatment });
+      if (JSON.stringify(draft.sections) !== JSON.stringify(project.sections)) steps.push({ type: "setSections", sections: draft.sections });
+      if (JSON.stringify(draft.breaks) !== JSON.stringify(project.breaks)) steps.push({ type: "setBreaks", breaks: draft.breaks });
+      for (const step of steps) {
+        const before: Project = project!;
+        rebaseStory(before, await api.action(before, step));
+      }
+    });
+  }
+  const storyKey = $derived(JSON.stringify([logline, treatment, lyrics ?? null, sections, audioBreaks]));
+  let storySave = $state<{ status: AutosaveStatus; message: string }>({ status: "saved", message: "" });
+  const storyAutosave = new Autosave(() => saveStory(), { onchange: (s) => (storySave = s) });
+  // What the drafted sections would do downstream; a change that deletes work waits for the owner.
+  const impact = $derived(
+    project && JSON.stringify(sections) !== JSON.stringify(project.sections)
+      ? sectionChangeImpact({ ...project, durationMs: project.master?.durationMs ?? 0 }, sections)
+      : null,
+  );
+  const impactHeld = $derived(!!impact && (impact.blocked || impact.losses.length > 0));
+  $effect(() => {
+    const key = storyKey;
+    if (!project) return;
+    if (!dirty) storyAutosave.reset(key);
+    else if (impactHeld)
+      storyAutosave.hold(key, impact?.blocked ? "Not saved: this would delete a locked storyboard." : "Waiting for you to confirm the section change.");
+    else storyAutosave.change(key);
+  });
+  function undoSections() {
+    if (project) sections = project.sections.map((s) => ({ ...s }));
   }
   async function importLyricReference(file?: File) {
     if (!file || !project || busy) return;
@@ -395,7 +433,7 @@
       if (new TextEncoder().encode(text).length > 100_000) throw new Error('Lyric wording must be under 100 KB.');
       if (project?.id !== projectId) return;
       lyrics = { text, sourceName: file.name, alignedAssetId: lyrics?.alignedAssetId ?? null };
-      notice = 'Wording added to your draft. Its export timestamps are not used. Save story to retain it.';
+      notice = 'Wording added to your draft. Its export timestamps are not used. It saves with your story.';
     } catch (e) { report(e); }
   }
   async function importFiles(files: FileList | null) {
@@ -432,34 +470,6 @@
         intent: "",
       },
     ];
-  }
-  async function addReference() {
-    if (!referenceAsset || !referenceName.trim()) return;
-    await action(
-      {
-        type: "addReference",
-        reference: {
-          id: crypto.randomUUID(),
-          assetId: referenceAsset,
-          name: referenceName.trim(),
-          role: referenceRole,
-          description: referenceDescription,
-        },
-      },
-      "Reference added to the story.",
-    );
-    if (!error) {
-      referenceName = "";
-      referenceDescription = "";
-      referenceAsset = "";
-    }
-  }
-  async function removeReference(id: string) {
-    await action(
-      { type: "removeReference", referenceId: id },
-      "Reference removed.",
-    );
-    confirmRemoveId = null;
   }
   function addBreak() {
     audioBreaks = [
@@ -523,7 +533,7 @@
             >{item.name}</option
           >{/each}
       </select>
-      {#if dirty}<small>Save story edits before switching.</small>{/if}
+      {#if dirty}<small>{impactHeld ? "Confirm or undo the section change before switching." : "Saving your story before switching…"}</small>{/if}
       {#if project}<button
           class="quiet full"
           disabled={dirty || busy}
@@ -745,27 +755,62 @@
                     onclick={() => {
                       if (project) adopt(project);
                     }}>Discard drafts</button
-                  >{/if}<button
-                  class="primary"
-                  disabled={!serverAvailable || connecting || busy || !dirty || conflict}
-                  onclick={saveStory}>{busy && !upload ? "Saving…" : "Save story"}</button
-                >
+                  >{/if}<span
+                  class="save-state {storySave.status}"
+                  role="status"
+                  aria-live="polite"
+                  title={storySave.message || undefined}
+                  >{#if storySave.status === "saving"}Saving…{:else if storySave.status === "pending"}Unsaved changes…{:else if storySave.status === "held"}Not saved yet{:else if storySave.status === "failed"}Not saved{:else}Saved · revision {project.revision}{/if}</span
+                >{#if storySave.status === "failed" && !impactHeld}<button
+                    class="quiet"
+                    disabled={!serverAvailable || connecting || conflict}
+                    onclick={() => storyAutosave.flush(storyKey)}>Try again</button
+                  >{/if}
               </div>{/if}
           </div>
+          {#if view === "Story" && impactHeld && impact}
+            <SectionImpactMap
+              blocked={impact.blocked}
+              losses={impact.losses}
+              map={impact.map}
+              onundo={undoSections}
+              onconfirm={() => storyAutosave.flush(storyKey)}
+              onstoryboard={() => (view = "Storyboard")}
+            />
+          {/if}
+          {#if view === "Story" && storySave.status === "failed" && storySave.message}
+            <p class="save-error" role="alert">Not saved: {storySave.message}</p>
+          {/if}
           {#if view === "Story"}
             <div class="story-canvas">
-              <article class="treatment-paper">
+              <article class="treatment-paper logline-paper">
                 <div class="paper-heading">
+                  <span class="paper-icon" aria-hidden="true"><Icon name="note" /></span>
+                  <h2><label for="logline">Logline</label></h2>
+                  <textarea
+                    id="logline"
+                    class="logline"
+                    bind:value={logline}
+                    maxlength="200"
+                    rows="1"
+                    autocomplete="off"
+                    placeholder="Write the film in one sentence"
+                    onkeydown={(e) => { if (e.key === "Enter") e.preventDefault(); }}
+                    oninput={() => (logline = logline.replace(/\s*\n\s*/g, " "))}
+                  ></textarea>
+                  {#if logline.length > 160}<span class="subtle">{logline.length} / 200</span>{/if}
+                </div>
+              </article>
+              <details class="treatment-paper treatment-drawer" bind:open={treatmentOpen}>
+                <summary class="paper-heading">
                   <span class="paper-icon" aria-hidden="true"
                     ><Icon name="story" /></span
                   >
                   <h2>Treatment</h2>
-                  <span class="subtle"
-                    >{dirty
-                      ? "Unsaved changes"
-                      : "Saved with your project"}</span
-                  >
-                </div>
+                  {#if !treatmentOpen && treatment.trim()}<span class="treatment-peek">{treatment.trim()}</span>{/if}
+                  <span class="subtle">{treatment.trim().split(/\s+/).filter(Boolean).length} words</span>
+                  <span class="chev" aria-hidden="true"></span>
+                </summary>
                 <label class="sr-only" for="treatment">Story treatment</label
                 ><textarea
                   id="treatment"
@@ -778,7 +823,7 @@
                     >{treatment.trim().split(/\s+/).filter(Boolean).length} words</span
                   >
                 </div>
-              </article>
+              </details>
               {#if masterAsset}
                 {#key `${project.id}:${masterAsset.id}`}
                   <SongAnalysis client={api} projectId={project.id} asset={masterAsset} source={urls[masterAsset.id]} lyrics={alignedTranscript?.chunks ?? []} available={serverAvailable && !connecting} locked={dirty || busy || sectionLocked} hasSections={sections.length > 0}
@@ -789,7 +834,7 @@
                       const parts = [named ? `${named} story sections have beats written` : "", boards ? `${boards} storyboards would be dropped when you save` : ""].filter(Boolean);
                       return parts.length ? parts.join(", and ") + "." : "";
                     })()}
-                    onSaveCutPlan={(plan) => void action({ type: "setCutPlan", cutPlan: plan }, `Cut timing saved: ${plan.slots.length} shots at ${plan.densityPercent}% density.`)}
+                    onSaveCutPlan={(plan) => autosaveAction({ type: "setCutPlan", cutPlan: plan })}
                     onError={(e) => { if (e instanceof ApiError && e.status === 401) report(e); }}
                     onUse={(result) => {
                       if (dirty || busy || sectionLocked || !serverAvailable) return;
@@ -810,6 +855,11 @@
                     <p class="small-note">Confirm alignment to place words on the cards. Matching duration alone does not prove synchronization.</p>
                   {/if}
                   {#if lyricAsset}{#key lyricAsset.id}<LyricsAnalysis client={api} projectId={project.id} asset={lyricAsset} available={serverAvailable && !connecting}
+                    edits={(project.lyricEdits ?? []).filter((e) => e.assetId === lyricAsset.id)}
+                    sections={sections} songUrl={masterAsset ? urls[masterAsset.id] : ''} vocalUrl={urls[lyricAsset.id] ?? ''}
+                    crossed={(project.crossedCues ?? []).filter((c) => c.assetId === lyricAsset.id).map((c) => c.cue)}
+                    onEditLine={(startMs, text) => autosaveAction({ type: "setLyricLine", assetId: lyricAsset.id, startMs, text })}
+                    onCrossOut={(cue, crossed) => autosaveAction({ type: "crossOutCue", assetId: lyricAsset.id, cue, crossed })}
                     onResult={(result) => { transcriptSource = lyricAsset.id; transcript = result; }}
                     onError={(e) => { if (e instanceof ApiError && e.status === 401) report(e); }} />{/key}{/if}
                 {/key}
@@ -983,119 +1033,31 @@
               </details>
             </div>
           {:else if view === "References"}
-            <div class="reference-grid">
-              {#each project.references as reference (reference.id)}<article
-                  class="reference-card"
-                >
-                  {#if urls[reference.assetId]}<img
-                      loading="lazy"
-                      decoding="async"
-                      src={urls[reference.assetId]}
-                      alt={reference.description || reference.name}
-                    />{:else}<div class="reference-placeholder">
-                      Reference media unavailable
-                    </div>{/if}
-                  <div>
-                    <span class="tag"
-                      >{reference.role === "exact"
-                        ? "Exact constraint"
-                        : "Inspiration"}</span
-                    >
-                    <h2>{reference.name}</h2>
-                    <p>{reference.description}</p>
-                    <div class="reference-actions">
-                      {#if referenceUse[reference.id]?.length}<p class="reference-used">
-                          Used by {referenceUse[reference.id].join(", ")}. Take it off there to
-                          remove it.
-                        </p>{:else if confirmRemoveId === reference.id}<button
-                          class="danger"
-                          disabled={busy}
-                          onclick={() => removeReference(reference.id)}
-                          >Confirm remove</button
-                        ><button
-                          class="quiet"
-                          disabled={busy}
-                          onclick={() => (confirmRemoveId = null)}
-                          >Cancel</button
-                        >{:else}<button
-                          class="quiet"
-                          disabled={busy}
-                          aria-label={`Remove reference ${reference.name}`}
-                          onclick={() => (confirmRemoveId = reference.id)}
-                          ><Icon name="close" size={16} /> Remove</button
-                        >{/if}
-                    </div>
-                  </div>
-                </article>{:else}<div class="empty-inline spacious">
-                  <span aria-hidden="true"><Icon name="image" /></span>
-                  <h2>Build a shared visual memory.</h2>
-                  <p>
-                    Import images, then name the characters, locations, and
-                    details they should guide.
-                  </p>
-                </div>{/each}
-            </div>
-            <form
-              class="reference-form panel"
-              onsubmit={(e) => {
-                e.preventDefault();
-                void addReference();
-              }}
-            >
-              <h2>Add a reference</h2>
-              <div class="form-pair">
-                <label
-                  >Imported image<select bind:value={referenceAsset} required
-                    ><option value="">Choose an image</option
-                    >{#each imageAssets as asset (asset.id)}<option
-                        value={asset.id}>{asset.name}</option
-                      >{/each}</select
-                  ></label
-                ><label
-                  >Identity or name<input
-                    bind:value={referenceName}
-                    required
-                    placeholder="A character, place, or visual idea"
-                  /></label
-                >
-              </div>
-              <label
-                >How should it guide the film?<select bind:value={referenceRole}
-                  ><option value="inspiration"
-                    >Inspiration — a visual direction</option
-                  ><option value="exact"
-                    >Exact constraint — preserve these details</option
-                  ></select
-                ></label
-              ><label
-                >What matters in this reference?<textarea
-                  bind:value={referenceDescription}
-                  rows="2"
-                  placeholder="Describe the details to carry into the story."
-                ></textarea></label
-              ><button
-                class="primary"
-                disabled={!serverAvailable || connecting || busy ||
-                  dirty ||
-                  !referenceAsset ||
-                  !referenceName.trim()}>Add reference</button
-              >{#if dirty}<p class="subtle">
-                  Save your story edits before adding a reference.
-                </p>{/if}
-            </form>
-            <CastLocations
+            <ReferenceLibrary
               {project}
               {urls}
-              disabled={!serverAvailable || connecting || busy || dirty}
+              images={imageAssets}
+              disabled={!serverAvailable || connecting || busy}
               act={action}
             />
+            <details class="cast-editor">
+              <summary>Edit names, looks and which sheet or plate each one uses</summary>
+              <CastLocations
+                {project}
+                {urls}
+                disabled={!serverAvailable || connecting || busy}
+                act={action}
+                autosave={autosaveAction}
+              />
+            </details>
           {:else if view === "Storyboard"}
             <Storyboards
               {project}
               {urls}
               images={imageAssets}
-              disabled={!serverAvailable || connecting || busy || dirty}
+              disabled={!serverAvailable || connecting || busy}
               act={action}
+              autosave={autosaveAction}
             />
           {:else if view === "Production"}
             <article class="panel approval-panel">
@@ -1160,7 +1122,7 @@
                   ? "Inputs approved"
                   : "Approve these production inputs"}</button
               >{#if dirty}<p class="subtle">
-                  Save story edits before approving production.
+                  Your story is still saving. Approve production once it is saved.
                 </p>{/if}
             </article>
             <h2 class="journey-heading">Local production journey</h2>

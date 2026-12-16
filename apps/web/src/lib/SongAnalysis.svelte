@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
+  import { Autosave, type AutosaveStatus } from './autosave';
   import Icon from './Icon.svelte';
   import { type AnalysisJob, type Asset, type SongAnalysis, type StudioApi, type TranscriptionJob } from './api';
   import { time } from './timing';
@@ -20,7 +21,8 @@
     savedCutPlan?: CutPlan | null;
     /** What replacing the story sections would throw away; asks for a second click when set. */
     replaceWarning?: string;
-    onSaveCutPlan?: (plan: CutPlan) => void;
+    /** Saves the cut timing; autosaved after the owner moves the density slider. Throws when refused. */
+    onSaveCutPlan?: (plan: CutPlan) => Promise<void>;
   } = $props();
   let job = $state<AnalysisJob | null>(null);
   let problem = $state('');
@@ -74,6 +76,7 @@
   $effect(() => { if (savedDensity != null) density = savedDensity / 100; });
   function setDensity(value: number) {
     density = value;
+    densityTouched = true;
     try { localStorage.setItem('mvvm.cutDensity', String(value)); } catch { /* storage unavailable */ }
   }
   const cutMap = $derived(result ? buildCutMap({
@@ -91,6 +94,18 @@
     return { beatMs, stutters, impacts, chunks: planChunks(cutMap, result.energy, { stutters, impacts }) };
   });
   const cutPlan = $derived(cutMap && result ? cutPlanFrom(cutMap, density, result.durationMs) : null);
+  // Cut timing saves itself once the owner moves the slider; an untouched slider never overwrites it.
+  let densityTouched = false;
+  let cutSave = $state<{ status: AutosaveStatus; message: string }>({ status: 'saved', message: '' });
+  const cutSaver = new Autosave(async (key) => { await onSaveCutPlan?.(JSON.parse(key) as CutPlan); }, { onchange: (st) => (cutSave = st) });
+  $effect(() => {
+    const key = cutPlan ? JSON.stringify(cutPlan) : null;
+    const saved = savedCutPlan ? JSON.stringify(savedCutPlan) : null;
+    untrack(() => {
+      if (saved) cutSaver.reset(saved);
+      if (key && densityTouched && !locked && onSaveCutPlan) cutSaver.change(key);
+    });
+  });
   const cutPlanSaved = $derived(!!cutPlan && !!savedCutPlan && JSON.stringify(cutPlan) === JSON.stringify(savedCutPlan));
   let confirmReplace = $state(false);
   let exportState = $state('');
@@ -296,8 +311,9 @@
           aria-valuetext={`${Math.round(density * 100)} percent, ${cutStats.total} cuts`}
           oninput={(e) => setDensity(Number(e.currentTarget.value))} />
         <span class="cut-summary">{cutStats.total} shots across the song · {zoomed ? `${cutStats.inView} in view · ` : ''}average {cutStats.avgS.toFixed(1)} s{#if editPlan}{' · '}{editPlan.chunks.length} prompt chunks · {editPlan.stutters.length} stutters · {editPlan.impacts.length} impacts · {cutMap?.builds.length ?? 0} builds{/if}</span>
-        {#if onSaveCutPlan}<button class="quiet export" onclick={() => cutPlan && onSaveCutPlan(cutPlan)} disabled={!cutPlan || cutPlanSaved || locked}
-          title="Video prompts and the edit take their shot timings from the saved cut timing.">{cutPlanSaved ? 'Cut timing saved' : savedCutPlan ? 'Save new cut timing' : 'Save cut timing'}</button>{/if}
+        {#if onSaveCutPlan}<button class="quiet export" onclick={() => cutPlan && cutSaver.flush(JSON.stringify(cutPlan))} disabled={!cutPlan || cutPlanSaved || locked || cutSave.status === 'saving'}
+          aria-live="polite"
+          title={cutSave.message || "Video prompts and the edit take their shot timings from the saved cut timing. It saves itself when you move the slider."}>{cutSave.status === 'saving' ? 'Saving cut timing…' : cutSave.status === 'pending' ? 'Saving soon…' : cutSave.status === 'failed' ? 'Not saved: try again' : cutPlanSaved ? 'Cut timing saved' : savedCutPlan ? 'Save new cut timing' : 'Save cut timing'}</button>{/if}
         <button class="quiet export" onclick={exportEditPlan} disabled={!editPlan}>Export edit plan</button>
         {#if exportState}<span class="cut-summary" role="status">{exportState}</span>{/if}
       </div>

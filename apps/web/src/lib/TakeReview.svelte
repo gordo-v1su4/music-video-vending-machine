@@ -343,7 +343,7 @@
       <p class="empty-state" aria-live="polite">Loading renders…</p>
     {:else if offline && !shots.length}
       <section class="offline">
-        <h2>The review server isn't running</h2>
+        <h2>Not connected: the local review server isn't running</h2>
         <p>Start it from the repository root, then reload.</p>
         <code>{START}</code>
         <button class="primary" onclick={load}>Retry</button>
