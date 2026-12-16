@@ -556,10 +556,35 @@ impl Project {
                     duration_ms > 0 && duration_ms <= 3_600_000,
                     "Master must be between zero and one hour.",
                 )?;
+                // Picking the current song again is not a change.
+                if self
+                    .master
+                    .as_ref()
+                    .is_some_and(|m| m.asset_id == asset_id && m.duration_ms == duration_ms)
+                {
+                    return Ok(());
+                }
                 require(
                     self.active_revision_id.is_none() && self.revisions.is_empty(),
                     "Create a new project for a different master after editing has begun.",
                 )?;
+                // A new song clears the sections and their boards: never while a board is locked.
+                let locked: Vec<String> = self
+                    .sections
+                    .iter()
+                    .filter(|s| {
+                        self.storyboards
+                            .iter()
+                            .any(|b| b.section_id == s.id && b.approved)
+                    })
+                    .map(|s| format!("{} ({}–{})", s.name, clock(s.start_ms), clock(s.end_ms)))
+                    .collect();
+                if !locked.is_empty() {
+                    return Err(DomainError::Invalid(format!(
+                        "A different song would delete every section and the locked storyboards for {}. Unlock them on the Storyboard screen first, or keep this song.",
+                        locked.join(", ")
+                    )));
+                }
                 self.master = Some(Master {
                     asset_id,
                     duration_ms,

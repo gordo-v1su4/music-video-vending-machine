@@ -1283,3 +1283,39 @@ fn each_transcript_cue_is_crossed_out_on_its_own() {
         "crossing out a cue is not a story change"
     );
 }
+
+#[test]
+fn changing_the_song_never_deletes_locked_storyboards() {
+    let (p, first, _second) = two_sections(approved());
+    let p = set_board(p, board(first.id, 9));
+    let p = step(
+        p,
+        Action::ApproveStoryboard {
+            section_id: first.id,
+        },
+    );
+    let master = p.master.clone().unwrap();
+
+    // Picking the song that is already the master changes nothing.
+    let same = step(
+        p.clone(),
+        Action::SetMaster {
+            asset_id: master.asset_id,
+            duration_ms: master.duration_ms,
+        },
+    );
+    assert_eq!(same.sections.len(), p.sections.len());
+    assert_eq!(same.storyboards.len(), p.storyboards.len());
+    assert_eq!(same.master.as_ref().unwrap().approved, master.approved);
+
+    // A different song would clear the sections and boards: refused while a board is locked.
+    let message = err(
+        &p,
+        Action::SetMaster {
+            asset_id: Uuid::new_v4(),
+            duration_ms: 134_000,
+        },
+    );
+    assert!(message.contains("Cold open"), "{message}");
+    assert!(message.contains("Unlock"), "{message}");
+}

@@ -856,6 +856,7 @@
                   {/if}
                   {#if lyricAsset}{#key lyricAsset.id}<LyricsAnalysis client={api} projectId={project.id} asset={lyricAsset} available={serverAvailable && !connecting}
                     edits={(project.lyricEdits ?? []).filter((e) => e.assetId === lyricAsset.id)}
+                    sections={sections} songUrl={masterAsset ? urls[masterAsset.id] : ''} vocalUrl={urls[lyricAsset.id] ?? ''}
                     crossed={(project.crossedCues ?? []).filter((c) => c.assetId === lyricAsset.id).map((c) => c.cue)}
                     onEditLine={(startMs, text) => autosaveAction({ type: "setLyricLine", assetId: lyricAsset.id, startMs, text })}
                     onCrossOut={(cue, crossed) => autosaveAction({ type: "crossOutCue", assetId: lyricAsset.id, cue, crossed })}
