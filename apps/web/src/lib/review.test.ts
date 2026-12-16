@@ -83,3 +83,18 @@ describe("pending reviews", () => {
     expect(pendingReviews(legacy).every((p) => !p.reviewed)).toBe(true);
   });
 });
+
+describe("original art", () => {
+  const art = { id: "art", assetId: "asset-art", name: "Original: red room", role: "inspiration" as const, description: "" };
+  const withArt = { ...project, references: [...project.references, art] };
+
+  test("inspiration pictures off every sheet and plate are original art, not keyframes", () => {
+    const sections = referenceSections(withArt);
+    expect(sections.originals.map((r) => r.id)).toEqual(["art"]);
+    expect(sections.other.map((r) => r.id)).toEqual(["key", "moodboard"]);
+  });
+
+  test("original art never waits for review", () => {
+    expect(pendingReviews(withArt).some((p) => p.referenceId === "art")).toBe(false);
+  });
+});

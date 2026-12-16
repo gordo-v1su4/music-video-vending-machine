@@ -5,7 +5,7 @@
   import { characterCards, headshotView, pendingReviews, referenceSections, sheetSizeProblem, type PendingReview } from "./review";
   import { referenceUsers } from "./references";
 
-  type Section = "sheets" | "plates" | "other";
+  type Section = "sheets" | "plates" | "other" | "originals";
   let {
     project,
     urls,
@@ -67,7 +67,8 @@
       title: r.name,
       detail: r.description,
       kind: character ? "sheet" : location ? "plate" : "keyframe",
-      reviewed: reviewed.has(r.id),
+      // Original art is look-only: opening it records nothing.
+      reviewed: r.role === "inspiration" && !character && !location ? true : reviewed.has(r.id),
       approved: character ? character.approved : location ? location.approved : false,
       approve: null,
     };
@@ -138,7 +139,7 @@
   const freeImages = $derived(images.filter((a) => !project.references.some((r) => r.assetId === a.id)).toReversed());
   function startAdd(section: Section) {
     adding = adding === section ? null : section;
-    form = { asset: "", name: "", description: "", target: "new", role: section === "other" ? "inspiration" : "exact" };
+    form = { asset: "", name: "", description: "", target: "new", role: section === "originals" ? "inspiration" : section === "other" ? "exact" : "inspiration" };
   }
   async function submitAdd() {
     const section = adding;
@@ -146,8 +147,8 @@
     const id = crypto.randomUUID();
     const name = form.name.trim();
     await act(
-      { type: "addReference", reference: { id, assetId: form.asset, name, role: section === "other" ? form.role : "exact", description: form.description } },
-      section === "other" ? "Reference added." : "",
+      { type: "addReference", reference: { id, assetId: form.asset, name, role: section === "originals" ? "inspiration" : section === "other" ? form.role : "exact", description: form.description } },
+      section === "originals" ? "Added to original art." : section === "other" ? "Reference added." : "",
     );
     if (!project.references.some((r) => r.id === id)) return; // the add was refused; the error is shown
     if (section === "sheets") {
@@ -205,7 +206,7 @@
           <option value="new">A new Location</option>
           {#each project.locations ?? [] as l (l.id)}<option value={l.id}>{l.name}</option>{/each}
         </select></label>
-    {:else}
+    {:else if section !== "originals"}
       <label>How should it guide the film?<select bind:value={form.role}>
           <option value="inspiration">Inspiration: a visual direction</option>
           <option value="exact">Exact constraint: preserve these details</option>
@@ -351,7 +352,7 @@
 </section>
 
 <section class="lib" aria-labelledby="other-heading">
-  {@render sectionHead("other", "Keyframes and other references", groups.other.length, "Anything not on a sheet or plate: keyframes, mood, details.")}
+  {@render sectionHead("other", "Keyframes and other references", groups.other.length, "Exact frames and details to keep, apart from sheets and plates.")}
   <div class="plates">
     {#each groups.other as r (r.id)}
       {@const st = status(r.id, false)}
@@ -377,6 +378,26 @@
       </div>
     {:else}
       <p class="empty">No other references yet.</p>
+    {/each}
+  </div>
+</section>
+
+<section class="lib" aria-labelledby="originals-heading">
+  {@render sectionHead("originals", "Original art", groups.originals.length, "Your source images: the look everything above is matched to. Click one to see it full size.")}
+  <div class="originals">
+    {#each groups.originals as r (r.id)}
+      <div class="original">
+        <button type="button" class="frame-button" onclick={() => openReference(r)} aria-label={`Open ${r.name} at full size`} title={r.name}>
+          {#if urls[r.assetId]}<img src={urls[r.assetId]} alt="" loading="lazy" decoding="async" />{:else}<span class="ph">Unavailable</span>{/if}
+        </button>
+        {#if confirmRemoveId === r.id}
+          <span class="row"><button class="danger" type="button" {disabled} onclick={() => remove(r.id)}>Remove</button><button class="quiet" type="button" onclick={() => (confirmRemoveId = null)}>Keep</button></span>
+        {:else}
+          <button class="x" type="button" {disabled} aria-label={`Remove ${r.name} from original art`} title="Remove from original art" onclick={() => (confirmRemoveId = r.id)}>×</button>
+        {/if}
+      </div>
+    {:else}
+      <p class="empty">No original art yet. Import images, then add them here.</p>
     {/each}
   </div>
 </section>
@@ -467,6 +488,15 @@
 
   .plates { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
   .plate.other { cursor: default; }
+  .originals { display: flex; flex-wrap: wrap; gap: 8px; }
+  .original { position: relative; }
+  .original .frame-button { display: block; height: 72px; border-radius: 6px; overflow: hidden; border: 1px solid var(--line); padding: 0; background: #111; cursor: zoom-in; }
+  .original img { height: 100%; width: auto; display: block; }
+  .original .frame-button:hover, .original .frame-button:focus-visible { border-color: var(--accent); outline: none; }
+  .original .x { position: absolute; top: 3px; right: 3px; width: 20px; height: 20px; padding: 0; border-radius: 50%; border: 0; background: rgba(0,0,0,.65); color: #fff; font-size: 13px; line-height: 20px; opacity: 0; cursor: pointer; }
+  .original:hover .x, .original .x:focus-visible { opacity: 1; }
+  .original .row { position: absolute; inset: auto 3px 3px 3px; display: flex; gap: 4px; }
+  .original .row button { font-size: 11px; height: 22px; padding: 0 6px; }
   .frame-button { padding: 0; border: 0; background: none; cursor: pointer; display: block; }
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .empty { color: var(--text-3); font-size: 13px; }

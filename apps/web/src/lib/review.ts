@@ -21,8 +21,11 @@ export function referenceSections(project: ReviewProject) {
   const pick = (ids: string[]) => [...new Set(ids)].map((id) => byId.get(id)).filter((r): r is Reference => !!r);
   const sheets = pick((project.characters ?? []).flatMap((c) => c.looks.flatMap((l) => l.sheetReferenceIds)));
   const plates = pick((project.locations ?? []).flatMap((l) => l.plateReferenceIds)).filter((r) => !sheets.includes(r));
-  const other = project.references.filter((r) => !sheets.includes(r) && !plates.includes(r));
-  return { sheets, plates, other };
+  const rest = project.references.filter((r) => !sheets.includes(r) && !plates.includes(r));
+  // Inspiration pictures (the owner's original art) are look-only: shown small, never reviewed.
+  const originals = rest.filter((r) => r.role === "inspiration");
+  const other = rest.filter((r) => r.role !== "inspiration");
+  return { sheets, plates, other, originals };
 }
 
 /** A group (faction) sheet is a line-up with no headshot panel. */
