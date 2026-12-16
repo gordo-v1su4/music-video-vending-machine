@@ -488,3 +488,9 @@ nav button.active .nav-glyph { color: var(--accent-strong); }
 .treatment-drawer[open] .chev { transform: rotate(-135deg) translateY(-2px); }
 .treatment-drawer[open] > summary { margin-bottom: 2px; }
 @media (prefers-reduced-motion: reduce) { .treatment-drawer .chev { transition: none; } }
+
+/* The cast and location editor sits folded under the reference cards. */
+details.cast-editor { margin-top: 28px; border-top: 1px solid var(--line); }
+details.cast-editor > summary { cursor: pointer; padding: 16px 0; font-weight: 650; color: var(--text-2, var(--muted)); }
+details.cast-editor > summary:hover { color: var(--text, inherit); }
+details.cast-editor > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }

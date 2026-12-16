@@ -1040,13 +1040,16 @@
               disabled={!serverAvailable || connecting || busy}
               act={action}
             />
-            <CastLocations
-              {project}
-              {urls}
-              disabled={!serverAvailable || connecting || busy}
-              act={action}
-              autosave={autosaveAction}
-            />
+            <details class="cast-editor">
+              <summary>Edit names, looks and which sheet or plate each one uses</summary>
+              <CastLocations
+                {project}
+                {urls}
+                disabled={!serverAvailable || connecting || busy}
+                act={action}
+                autosave={autosaveAction}
+              />
+            </details>
           {:else if view === "Storyboard"}
             <Storyboards
               {project}

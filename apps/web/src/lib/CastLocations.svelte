@@ -68,6 +68,8 @@
   let newCharacter = $state({ name: "", description: "", look: "", hair: "", costume: "" });
   let newLocation = $state({ name: "", description: "" });
 
+  // Only one picker shows every reference at a time; the rest show just what they use.
+  let choosing = $state<string | null>(null);
   function toggle(ids: string[], id: string) {
     return ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id];
   }
@@ -113,8 +115,13 @@
 {/snippet}
 
 {#snippet picker(selected: string[], label: string, onpick: (id: string) => void)}
+  {@const open = choosing === label}
+  <div class="picker-head">
+    <span class="subtle">{selected.length ? (open ? "Click a picture to add or remove it." : "In use:") : "No sheet or plate chosen yet."}</span>
+    <button type="button" class="quiet" {disabled} aria-expanded={open} onclick={() => (choosing = open ? null : label)}>{open ? "Done" : selected.length ? "Change" : "Choose"}</button>
+  </div>
   <div class="picker" role="group" aria-label={label}>
-    {#each project.references as r (r.id)}
+    {#each open ? project.references : project.references.filter((r) => selected.includes(r.id)) as r (r.id)}
       <button
         type="button"
         class="pick"
@@ -128,7 +135,7 @@
         <span class="pick-name">{r.name}</span>
         <span class="pick-role">{r.role === "exact" ? "Exact" : "Inspiration"}</span>
       </button>
-    {:else}<p class="subtle">Add references above to build a sheet or plate.</p>{/each}
+    {:else}{#if open}<p class="subtle">Add references above to build a sheet or plate.</p>{/if}{/each}
   </div>
 {/snippet}
 
@@ -231,6 +238,7 @@
   .look-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
   .tag.ok { background: color-mix(in srgb, var(--accent) 22%, #27272a); color: #f4f4f5; }
   label { display: grid; gap: 6px; font-size: 12px; color: var(--muted); margin-bottom: 12px; }
+  .picker-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 4px; }
   .picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 10px; margin: 4px 0 14px; }
   .pick { display: grid; gap: 4px; padding: 6px; text-align: left; border: 1px solid #3f3f46; border-radius: 7px; background: #202023; color: inherit; cursor: pointer; }
   .pick img, .pick .ph { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 4px; background: #27272a; display: block; }
