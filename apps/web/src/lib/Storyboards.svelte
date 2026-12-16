@@ -320,9 +320,10 @@
     font-size: 12px; color: var(--muted); background: #18181b;
   }
   .board-summary { display: flex; flex-wrap: wrap; gap: 12px; font-size: 13px; }
-  .section-strip { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
+  .section-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  @media (max-width: 720px) { .section-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   .section-strip button {
-    display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; min-width: 150px; text-align: left;
+    display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; min-width: 0; text-align: left;
     padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; background: #18181b; color: #f4f4f5;
   }
   .section-strip button.active { border-color: #a78bfa; background: #221d33; }
